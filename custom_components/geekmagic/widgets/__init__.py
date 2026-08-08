@@ -11,6 +11,7 @@ from .candlestick import CandlestickWidget
 from .chart import ChartWidget
 from .climate import ClimateWidget
 from .clock import ClockWidget
+from .codex_quota import CodexQuotaWidget
 from .entity import EntityWidget
 from .gauge import GaugeWidget
 from .icon import IconWidget
@@ -29,6 +30,7 @@ __all__ = [
     "ChartWidget",
     "ClimateWidget",
     "ClockWidget",
+    "CodexQuotaWidget",
     "EntityWidget",
     "GaugeWidget",
     "IconWidget",
@@ -51,6 +53,7 @@ _ALL_WIDGETS: list[type[Widget]] = [
     ChartWidget,
     ClimateWidget,
     ClockWidget,
+    CodexQuotaWidget,
     EntityWidget,
     GaugeWidget,
     IconWidget,

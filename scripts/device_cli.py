@@ -211,6 +211,7 @@ async def _run_probe(device: GeekMagicDevice) -> int:
     print("Step 4: capabilities")
     supports_rendering = _supports_rendering(device)
     print(f"  rendered dashboard: {supports_rendering}")
+    print(f"  animated GIF: {device.capabilities.supports_animated_gif}")
     if supports_rendering:
         print(f"  display mechanism: {device.capabilities.display_mechanism}")
         print(f"  custom image theme: {device.capabilities.custom_image_theme}")
@@ -460,6 +461,8 @@ async def run(
 
 def main(argv: list[str] | None = None) -> int:
     """Parse arguments and run the CLI."""
+    if sys.platform == "win32" and hasattr(asyncio, "WindowsSelectorEventLoopPolicy"):
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     parser = create_parser()
     args = parser.parse_args(argv)
     try:

@@ -137,6 +137,7 @@ async def test_run_probe_uses_device_methods(capsys: pytest.CaptureFixture[str])
     output = capsys.readouterr().out
     assert "GeekMagic SmallTV-PRO" in output
     assert "custom image theme: 4" in output
+    assert "animated GIF: False" in output
 
 
 @pytest.mark.asyncio

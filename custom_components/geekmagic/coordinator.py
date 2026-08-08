@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     import asyncio
 
+    from PIL import Image
+
 from homeassistant.const import __version__ as ha_version
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -71,6 +73,7 @@ from .layouts.split import (
     ThreeColumnLayout,
     ThreeRowLayout,
 )
+from .models import RenderedDisplay
 from .renderer import Renderer
 from .widgets import WIDGET_CLASSES
 from .widgets.base import WidgetConfig
@@ -82,6 +85,7 @@ from .widgets.candlestick import (
 )
 from .widgets.chart import ChartWidget
 from .widgets.clock import ClockWidget
+from .widgets.codex_quota import CodexQuotaSnapshot, CodexQuotaWidget, QuotaMode
 from .widgets.icon import IconWidget
 from .widgets.media import MediaWidget
 from .widgets.state import EntityState, WidgetState
@@ -356,6 +360,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         self._notification_expiry: float = 0
         self._notification_data: dict[str, Any] | None = None
         self._notification_clear_handle: asyncio.TimerHandle | None = None
+        self._codex_tick_handle: asyncio.TimerHandle | None = None
 
         # Display mode tracking
         # "custom" = integration renders views, "builtin" = device shows built-in mode
@@ -704,7 +709,9 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # Update preview on next refresh (config changed)
         self._update_preview = True
 
-    def _build_widget_states(self, layout: Layout) -> dict[int, WidgetState]:
+    def _build_widget_states(
+        self, layout: Layout, animation_frame: int = 0
+    ) -> dict[int, WidgetState]:
         """Build WidgetState for all widgets in a layout.
 
         Args:
@@ -793,16 +800,13 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 image=image,
                 forecast=forecast,
                 now=widget_now,
+                animation_frame=animation_frame,
             )
 
         return states
 
-    def _render_display(self) -> tuple[bytes, bytes]:
-        """Render the display image (runs in executor thread).
-
-        Returns:
-            Tuple of (jpeg_data, png_data)
-        """
+    def _render_canvas(self, animation_frame: int = 0) -> Image.Image:
+        """Render one supersampled canvas without encoding or network operations."""
         # Create canvas using the active layout's theme background, so
         # non-black themes (light, candy, ocean) render the correct base.
         active_layout = (
@@ -828,23 +832,108 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 sum(1 for s in layout.slots if s.widget is not None),
             )
             # Build widget states
-            widget_states = self._build_widget_states(layout)
+            widget_states = self._build_widget_states(layout, animation_frame)
             layout.render(self.renderer, draw, widget_states)
         else:
             # No screens configured - show welcome screen with live data
             _LOGGER.debug("No screens configured, rendering welcome screen")
             # Recreate welcome layout each time to get fresh HA stats
             welcome_layout = self._create_welcome_layout()
-            widget_states = self._build_widget_states(welcome_layout)
+            widget_states = self._build_widget_states(welcome_layout, animation_frame)
             welcome_layout.render(self.renderer, draw, widget_states)
 
-        # Encode to both formats
-        jpeg_quality = self.options.get(CONF_JPEG_QUALITY, DEFAULT_JPEG_QUALITY)
-        rotation = self.options.get(CONF_DISPLAY_ROTATION, DEFAULT_DISPLAY_ROTATION)
-        jpeg_data = self.renderer.to_jpeg(img, quality=jpeg_quality, rotation=rotation)
-        png_data = self.renderer.to_png(img, rotation=rotation)
+        return img
 
-        return jpeg_data, png_data
+    def _active_codex_quota_snapshot(self) -> CodexQuotaSnapshot | None:
+        """Return the active Codex quota snapshot without assuming a slot index."""
+        if time.time() < self._notification_expiry and self._notification_data:
+            return None
+        if not self._layouts or not 0 <= self._current_screen < len(self._layouts):
+            return None
+        layout = self._layouts[self._current_screen]
+        states = self._build_widget_states(layout)
+        for slot in layout.slots:
+            if isinstance(slot.widget, CodexQuotaWidget):
+                return slot.widget.snapshot(states.get(slot.index, WidgetState()))
+        return None
+
+    def _render_display(self) -> RenderedDisplay:
+        """Render and encode the active display in its required transport format."""
+        snapshot = self._active_codex_quota_snapshot()
+        is_full = snapshot is not None and snapshot.mode is QuotaMode.FULL
+        supports_gif = bool(self.device.capabilities.supports_animated_gif)
+        rotation = self.options.get(CONF_DISPLAY_ROTATION, DEFAULT_DISPLAY_ROTATION)
+
+        if is_full and supports_gif:
+            frame_zero = self._render_canvas(animation_frame=0)
+            frame_one = self._render_canvas(animation_frame=1)
+            return RenderedDisplay(
+                image_data=self.renderer.to_gif(
+                    [frame_zero, frame_one],
+                    durations_ms=[1000, 1000],
+                    rotation=rotation,
+                    loop=0,
+                ),
+                preview_png=self.renderer.to_png(frame_zero, rotation=rotation),
+                filename="dashboard.gif",
+                media_type="image/gif",
+            )
+
+        animation_frame = int(time.time()) % 2 if is_full else 0
+        img = self._render_canvas(animation_frame=animation_frame)
+        preview_img = img if animation_frame == 0 else self._render_canvas(animation_frame=0)
+
+        jpeg_quality = self.options.get(CONF_JPEG_QUALITY, DEFAULT_JPEG_QUALITY)
+        return RenderedDisplay(
+            image_data=self.renderer.to_jpeg(img, quality=jpeg_quality, rotation=rotation),
+            preview_png=self.renderer.to_png(preview_img, rotation=rotation),
+            filename="dashboard.jpg",
+            media_type="image/jpeg",
+        )
+
+    def _cancel_codex_tick(self) -> None:
+        """Cancel the pending one-shot Codex refresh, if any."""
+        if self._codex_tick_handle is not None:
+            self._codex_tick_handle.cancel()
+            self._codex_tick_handle = None
+
+    def _request_codex_tick(self) -> None:
+        """Request a coordinator refresh from the event-loop timer callback."""
+        self._codex_tick_handle = None
+        self.hass.async_create_task(self.async_request_refresh())
+
+    def _schedule_codex_tick(self) -> None:
+        """Schedule exactly one extra refresh one second from now."""
+        self._cancel_codex_tick()
+        self._codex_tick_handle = self.hass.loop.call_later(1, self._request_codex_tick)
+
+    def _schedule_codex_tick_if_needed(
+        self, snapshot: CodexQuotaSnapshot | None, filename: str
+    ) -> None:
+        """Schedule only second-sensitive text or the non-GIF reset fallback."""
+        if (
+            snapshot is None
+            or self._paused
+            or self._device_offline
+            or self._display_mode == "builtin"
+        ):
+            return
+        animated_locally = snapshot.mode is QuotaMode.FULL and filename.endswith(".gif")
+        needs_countdown_tick = (
+            snapshot.reset_seconds is not None
+            and snapshot.reset_seconds < 3600
+            and not animated_locally
+        )
+        needs_flash_tick = snapshot.mode is QuotaMode.FULL and not animated_locally
+        if needs_countdown_tick or needs_flash_tick:
+            self._schedule_codex_tick()
+
+    async def async_shutdown(self) -> None:
+        """Cancel coordinator-owned one-shot timers during config-entry unload."""
+        self._cancel_codex_tick()
+        if self._notification_clear_handle is not None:
+            self._notification_clear_handle.cancel()
+            self._notification_clear_handle = None
 
     async def trigger_notification(self, data: dict[str, Any]) -> None:
         """Trigger a notification on this device.
@@ -987,6 +1076,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         Returns:
             Dictionary with update status
         """
+        self._cancel_codex_tick()
         try:
             if self._paused:
                 return {"success": True, "paused": True}
@@ -1103,26 +1193,27 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
 
             # Render image in executor to avoid blocking the event loop
             # (Pillow image operations are CPU-intensive)
-            jpeg_data, png_data = await self.hass.async_add_executor_job(self._render_display)
+            rendered = await self.hass.async_add_executor_job(self._render_display)
 
             # Only update preview image on config changes or manual refresh
             # (prevents HA UI from refreshing during periodic updates)
             self._preview_just_updated = self._update_preview
             if self._update_preview:
-                self._last_image = png_data
+                self._last_image = rendered.preview_png
                 self._update_preview = False
 
             _LOGGER.debug(
-                "Rendered image: JPEG=%d bytes, PNG=%d bytes",
-                len(jpeg_data),
-                len(png_data),
+                "Rendered image: format=%s, payload=%d bytes, preview PNG=%d bytes",
+                rendered.media_type,
+                len(rendered.image_data),
+                len(rendered.preview_png),
             )
 
             manage_album = bool(self.options.get(CONF_MANAGE_PRO_ALBUM, False))
             await self.device.display_rendered_dashboard(
                 RenderedDashboardRequest(
-                    image_data=jpeg_data,
-                    filename="dashboard.jpg",
+                    image_data=rendered.image_data,
+                    filename=rendered.filename,
                     allow_destructive_album_management=manage_album,
                     try_menu_navigation=False,
                 )
@@ -1131,16 +1222,21 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             # Track success status
             self._last_update_success = True
             self._last_update_time = time.time()
+            self._schedule_codex_tick_if_needed(
+                self._active_codex_quota_snapshot(), rendered.filename
+            )
 
             _LOGGER.debug(
-                "Display update completed: screen=%s, size=%.1fKB",
+                "Display update completed: screen=%s, file=%s, size=%.1fKB",
                 self.current_screen_name,
-                len(jpeg_data) / 1024,
+                rendered.filename,
+                len(rendered.image_data) / 1024,
             )
 
             return {
                 "success": True,
-                "size_kb": len(jpeg_data) / 1024,
+                "size_kb": len(rendered.image_data) / 1024,
+                "filename": rendered.filename,
                 "current_screen": self._current_screen,
                 "screen_name": self.current_screen_name,
             }

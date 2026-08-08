@@ -25,6 +25,14 @@ from custom_components.geekmagic.device import (
     DeviceState,
     RenderedDashboardRequest,
 )
+from custom_components.geekmagic.models import RenderedDisplay
+
+TEST_RENDERED_DISPLAY = RenderedDisplay(
+    image_data=b"jpeg",
+    preview_png=b"png",
+    filename="dashboard.jpg",
+    media_type="image/jpeg",
+)
 
 
 @pytest.fixture
@@ -183,6 +191,7 @@ class TestCoordinatorWidgetRegistration:
             "candlestick",
             "climate",
             "clock",
+            "codex_quota",
             "entity",
             "media",
             "chart",
@@ -198,7 +207,7 @@ class TestCoordinatorWidgetRegistration:
         for widget_type in expected_widgets:
             assert widget_type in WIDGET_CLASSES, f"Widget {widget_type} not registered"
 
-        assert len(WIDGET_CLASSES) == 16
+        assert len(WIDGET_CLASSES) == 17
 
 
 class MockState:
@@ -896,7 +905,7 @@ class TestCoordinatorBackoff:
         )
 
         # Mock the rendering to succeed
-        with patch.object(coordinator, "_render_display", return_value=(b"jpeg", b"png")):
+        with patch.object(coordinator, "_render_display", return_value=TEST_RENDERED_DISPLAY):
             result = await coordinator._async_update_data()
 
         # Verify backoff was reset
@@ -919,7 +928,7 @@ class TestCoordinatorBackoff:
             {**simple_options, CONF_MANAGE_PRO_ALBUM: True},
         )
 
-        with patch.object(coordinator, "_render_display", return_value=(b"jpeg", b"png")):
+        with patch.object(coordinator, "_render_display", return_value=TEST_RENDERED_DISPLAY):
             result = await coordinator._async_update_data()
 
         assert result["success"] is True
@@ -943,7 +952,7 @@ class TestCoordinatorBackoff:
         backoff_device.is_builtin_theme = MagicMock(return_value=True)
         coordinator = GeekMagicCoordinator(hass, backoff_device, simple_options)
 
-        with patch.object(coordinator, "_render_display", return_value=(b"jpeg", b"png")):
+        with patch.object(coordinator, "_render_display", return_value=TEST_RENDERED_DISPLAY):
             result = await coordinator._async_update_data()
 
         assert result["builtin_mode"] is True
@@ -962,7 +971,7 @@ class TestCoordinatorBackoff:
         coordinator = GeekMagicCoordinator(hass, backoff_device, simple_options)
         coordinator.set_display_mode("custom", 0)
 
-        with patch.object(coordinator, "_render_display", return_value=(b"jpeg", b"png")):
+        with patch.object(coordinator, "_render_display", return_value=TEST_RENDERED_DISPLAY):
             result = await coordinator._async_update_data()
 
         assert result["success"] is True
@@ -988,7 +997,7 @@ class TestCoordinatorBackoff:
             }
         )
 
-        with patch.object(coordinator, "_render_display", return_value=(b"jpeg", b"png")):
+        with patch.object(coordinator, "_render_display", return_value=TEST_RENDERED_DISPLAY):
             result = await coordinator._async_update_data()
 
         assert result["success"] is True
@@ -1005,7 +1014,7 @@ class TestCoordinatorBackoff:
             {**simple_options, CONF_MANAGE_PRO_ALBUM: True},
         )
 
-        with patch.object(coordinator, "_render_display", return_value=(b"jpeg", b"png")):
+        with patch.object(coordinator, "_render_display", return_value=TEST_RENDERED_DISPLAY):
             await coordinator._async_update_data()
             await coordinator._async_update_data()
 
@@ -1029,7 +1038,7 @@ class TestCoordinatorBackoff:
 
         # Mock the rendering to succeed but upload fails
         with (
-            patch.object(coordinator, "_render_display", return_value=(b"jpeg", b"png")),
+            patch.object(coordinator, "_render_display", return_value=TEST_RENDERED_DISPLAY),
             pytest.raises(UpdateFailed),
         ):
             await coordinator._async_update_data()

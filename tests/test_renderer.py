@@ -1,11 +1,13 @@
 """Tests for Pillow-based renderer with supersampling."""
 
 import sys
+from io import BytesIO
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from PIL import Image, ImageDraw
+import pytest
+from PIL import Image, ImageDraw, ImageSequence
 
 from custom_components.geekmagic.const import (
     COLOR_BLACK,
@@ -431,3 +433,33 @@ class TestRenderer:
 
         final_img = renderer.finalize(img)
         assert final_img.size == (DISPLAY_WIDTH, DISPLAY_HEIGHT)
+
+    def test_to_gif_rejects_no_frames(self):
+        """GIF encoding requires at least one frame."""
+        with pytest.raises(ValueError, match="At least one"):
+            Renderer().to_gif([], [])
+
+    def test_to_gif_rejects_duration_mismatch(self):
+        """Every GIF frame must have one duration."""
+        with pytest.raises(ValueError, match="counts must match"):
+            Renderer().to_gif([Image.new("RGB", (240, 240))], [1000, 1000])
+
+    def test_to_gif_encodes_shared_palette_animation(self):
+        """GIF output has two rotated 240-square one-second frames."""
+        renderer = Renderer()
+        first, first_draw = renderer.create_canvas(background=(0, 0, 0))
+        second, second_draw = renderer.create_canvas(background=(0, 0, 0))
+        first_draw.rectangle((0, 0, 120 * renderer.scale, 240 * renderer.scale), fill=(255, 0, 0))
+        second_draw.rectangle((0, 0, 240 * renderer.scale, 120 * renderer.scale), fill=(0, 255, 0))
+
+        data = renderer.to_gif([first, second], [1000, 1000], rotation=90, loop=0)
+
+        assert data.startswith((b"GIF87a", b"GIF89a"))
+        image = Image.open(BytesIO(data))
+        frames = [frame.copy() for frame in ImageSequence.Iterator(image)]
+        assert len(frames) == 2
+        assert all(frame.size == (240, 240) for frame in frames)
+        assert [frame.info.get("duration") for frame in frames] == [1000, 1000]
+        assert image.info.get("loop") == 0
+        rotated = frames[0].convert("RGB")
+        assert rotated.getpixel((120, 40))[0] > rotated.getpixel((120, 200))[0]

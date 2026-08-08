@@ -103,6 +103,7 @@ ignore = [
     "PLR0912", # too-many-branches (icon drawing dispatch)
     "PLR0913", # too-many-arguments
     "PLR0915", # too-many-statements (icon drawing, sample generators)
+    "PLR0917", # too-many-positional-arguments (drawing and CLI APIs)
     "PLR2004", # magic-value-comparison
     "S101",    # assert (used in tests)
     "TC001",   # type-checking imports (HA uses at runtime)

@@ -81,6 +81,7 @@ class WidgetState:
         image: Pre-fetched camera image
         forecast: Pre-fetched weather forecast data
         now: Current datetime with timezone
+        animation_frame: Renderer-selected animation variant (defaults to frame 0)
     """
 
     # Primary entity (from config.entity_id)
@@ -97,6 +98,9 @@ class WidgetState:
 
     # Current time (for clock widgets)
     now: datetime | None = None
+
+    # Renderer-selected animation variant; existing widgets ignore it.
+    animation_frame: int = 0
 
     def get_entity(self, entity_id: str) -> EntityState | None:
         """Get entity by ID, checking primary first then entities dict."""

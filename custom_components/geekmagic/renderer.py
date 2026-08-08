@@ -1042,3 +1042,43 @@ class Renderer:
         buffer = BytesIO()
         final_img.save(buffer, format="PNG")
         return buffer.getvalue()
+
+    def to_gif(
+        self,
+        images: list[Image.Image],
+        durations_ms: list[int],
+        rotation: int = 0,
+        loop: int = 0,
+    ) -> bytes:
+        """Encode supersampled canvases as one shared-palette animated GIF."""
+        if not images:
+            raise ValueError("At least one GIF frame is required")
+        if len(images) != len(durations_ms):
+            raise ValueError("GIF frame and duration counts must match")
+
+        finalized: list[Image.Image] = []
+        for image in images:
+            frame = self.finalize(image).convert("RGB")
+            if rotation:
+                frame = frame.rotate(-rotation, expand=False)
+            finalized.append(frame)
+
+        palette = finalized[0].convert("P", palette=Image.Palette.ADAPTIVE, colors=256)
+        quantized = [
+            finalized[0].quantize(palette=palette),
+            *(frame.quantize(palette=palette) for frame in finalized[1:]),
+        ]
+        buffer = BytesIO()
+        quantized[0].save(
+            buffer,
+            format="GIF",
+            save_all=True,
+            append_images=quantized[1:],
+            duration=durations_ms,
+            loop=loop,
+            disposal=2,
+        )
+        result = buffer.getvalue()
+        if not result.startswith((b"GIF87a", b"GIF89a")):
+            raise ValueError("Pillow produced an invalid GIF stream")
+        return result

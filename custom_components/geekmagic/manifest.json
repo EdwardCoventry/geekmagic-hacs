@@ -2,12 +2,12 @@
   "domain": "geekmagic",
   "name": "GeekMagic Display",
   "after_dependencies": ["frontend", "panel_custom", "recorder"],
-  "codeowners": ["@adrienbrault"],
+  "codeowners": ["@adrienbrault", "@EdwardCoventry"],
   "config_flow": true,
   "dependencies": ["http"],
-  "documentation": "https://github.com/adrienbrault/geekmagic-hacs",
+  "documentation": "https://github.com/EdwardCoventry/geekmagic-hacs",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/adrienbrault/geekmagic-hacs/issues",
+  "issue_tracker": "https://github.com/EdwardCoventry/geekmagic-hacs/issues",
   "requirements": ["pillow>=10.0.0", "palettable>=3.3.0"],
-  "version": "1.2.0"
+  "version": "1.3.0"
 }

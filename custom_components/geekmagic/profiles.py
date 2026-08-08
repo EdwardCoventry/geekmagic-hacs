@@ -105,6 +105,7 @@ class FirmwareProfile:
     brightness_range = (0, 100)
     user_warnings: tuple[str, ...] = ()
     supports_rendered_dashboard = False
+    supports_animated_gif = False
     requires_managed_album = False
 
     def __init__(
@@ -132,6 +133,7 @@ class FirmwareProfile:
             display_name=self.model_name or self.default_display_name,
             firmware_version=self.firmware_version,
             supports_rendered_dashboard=self.supports_rendered_dashboard,
+            supports_animated_gif=self.supports_animated_gif,
             builtin_modes=dict(self.default_builtin_modes),
             custom_image_theme=self.custom_image_theme,
             display_mechanism=self.display_mechanism,
@@ -753,7 +755,7 @@ async def detect_firmware_profile(transport: DeviceTransport) -> FirmwareProfile
                 model_name=model_name or None,
                 firmware_version=firmware_version,
             )
-        if "ultra" in model_key:
+        if "ultra" in model_key or "hellocubic-lite" in model_key:
             return StockUltraProfile(
                 transport,
                 model_name=model_name or None,

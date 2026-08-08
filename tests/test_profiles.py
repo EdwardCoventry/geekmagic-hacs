@@ -13,6 +13,8 @@ from custom_components.geekmagic.profiles import (
     SdProProfile,
     StockProProfile,
     StockUltraProfile,
+    UnknownStockProfile,
+    content_type_for_filename,
     detect_firmware_profile,
 )
 from custom_components.geekmagic.transport import DeviceTransport
@@ -77,6 +79,7 @@ async def test_ultra_profile_uploads_and_selects_direct_image() -> None:
     assert profile.capabilities.profile_id == MODEL_ULTRA
     assert profile.capabilities.custom_image_theme == 3
     assert profile.capabilities.display_mechanism == "direct_image"
+    assert profile.capabilities.supports_animated_gif is False
 
     state = await profile.get_state()
     assert state.theme == 3
@@ -99,6 +102,33 @@ async def test_ultra_profile_uploads_and_selects_direct_image() -> None:
         ("/set?theme=3", "theme update"),
         ("/set?img=/image/dashboard.jpg", "image selection for /image/dashboard.jpg"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_hello_cubic_lite_identity_uses_ultra_profile() -> None:
+    """HelloCubic-Lite proves the stock Ultra-compatible upload profile."""
+    transport = FakeTransport({"/v.json": {"m": "HelloCubic-Lite", "v": "Cube-V7.1.24"}})
+
+    profile = await detect_firmware_profile(transport)
+
+    assert isinstance(profile, StockUltraProfile)
+    assert profile.capabilities.display_name == "HelloCubic-Lite"
+    assert profile.capabilities.firmware_version == "Cube-V7.1.24"
+    assert profile.capabilities.supports_rendered_dashboard is True
+
+
+def test_unconfirmed_profiles_do_not_claim_animated_gif() -> None:
+    """No firmware family claims animation before physical confirmation."""
+    transport = FakeTransport()
+    assert UnknownStockProfile(transport).capabilities.supports_animated_gif is False
+    assert StockUltraProfile(transport).capabilities.supports_animated_gif is False
+    assert StockProProfile(transport).capabilities.supports_animated_gif is False
+    assert SdProProfile(transport).capabilities.supports_animated_gif is False
+
+
+def test_gif_filename_uses_gif_content_type() -> None:
+    """The established upload path retains image/gif multipart typing."""
+    assert content_type_for_filename("dashboard.gif") == "image/gif"
 
 
 @pytest.mark.asyncio
