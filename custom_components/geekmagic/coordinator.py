@@ -403,6 +403,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # to reduce log spam and resource usage
         self._consecutive_failures: int = 0
         self._device_offline: bool = False
+        self._next_retry_at: float = 0
+        self._last_delivery_monotonic: float = 0
         self._base_update_interval: int = int(
             options.get(CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL)
         )
@@ -463,6 +465,9 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             "last_requested_at": self._last_event_refresh_at,
             "request_count": self._event_refresh_count,
             "debounce_seconds": EVENT_REFRESH_DEBOUNCE_SECONDS,
+            "retry_in_seconds": max(0, round(self._next_retry_at - time.monotonic(), 1)),
+            "consecutive_failures": self._consecutive_failures,
+            "last_successful_upload": self._last_update_time,
         }
 
     def _tracked_entity_ids(self) -> set[str]:
@@ -589,10 +594,19 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
     def _schedule_event_refresh(self, reason: str = "event") -> None:
         self._pending_event_refresh_reasons.add(reason)
         if self._event_refresh_cancel is not None:
-            return
+            if reason != "scene":
+                return
+            self._event_refresh_cancel()
+        now = time.monotonic()
+        delay = EVENT_REFRESH_DEBOUNCE_SECONDS
+        if self._device_offline:
+            delay = max(delay, self._next_retry_at - now)
+        elif reason != "scene":
+            # Coalesce telemetry bursts; explicit scene changes remain immediate.
+            delay = max(delay, self._last_delivery_monotonic + 10 - now)
         self._event_refresh_cancel = async_call_later(
             self.hass,
-            EVENT_REFRESH_DEBOUNCE_SECONDS,
+            delay,
             self._dispatch_event_refresh,
         )
 
@@ -1240,6 +1254,11 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             if self._paused:
                 return {"success": True, "paused": True}
 
+            # Every caller, including events and manual refresh, respects the
+            # same deadline. Changing HA's polling interval alone is insufficient.
+            if self._device_offline and time.monotonic() < self._next_retry_at:
+                raise UpdateFailed("Device offline: waiting for scheduled recovery probe")  # noqa: TRY301
+
             # If device was offline, do a lightweight connectivity check first
             # to avoid expensive rendering operations
             if self._device_offline:
@@ -1260,13 +1279,14 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     self._log_offline_status(error_msg)
                     raise UpdateFailed(f"Device offline: {error_msg}")  # noqa: TRY301
 
-                # Device is back online!
+                # Verify delivery before clearing the failure streak.
                 _LOGGER.info(
-                    "GeekMagic device %s is back online after %d failed attempts",
+                    "GeekMagic device %s probe succeeded after %d failures; "
+                    "verifying display update",
                     self.device.host,
                     self._consecutive_failures,
                 )
-                self._reset_backoff()
+                # A probe alone does not prove dashboard delivery recovered.
 
             _LOGGER.debug(
                 "Starting display update for screen %d/%d (%s)",
@@ -1305,29 +1325,26 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     _LOGGER.debug("Failed to poll device brightness: %s", e)
 
             # Fetch device state and storage info
-            try:
-                self._device_state = await self.device.get_state()
-                self._space_info = await self.device.get_space()
+            self._device_state = await self.device.get_state()
+            self._space_info = await self.device.get_space()
 
-                # Sync display mode with device state on first poll
-                # If device is in a built-in theme, respect that
-                if self._device_state and self._device_state.theme is not None:
-                    device_theme = self._device_state.theme
-                    if (
-                        self.device.is_builtin_theme(device_theme)
-                        and self._display_mode == "custom"
-                        and not self._custom_display_requested
-                    ):
-                        # Device is in built-in mode but we thought we were in custom
-                        # This can happen on startup - sync to device state
-                        _LOGGER.debug(
-                            "Syncing display mode from device: builtin (theme=%d)",
-                            device_theme,
-                        )
-                        self._display_mode = "builtin"
-                        self._builtin_theme = device_theme
-            except Exception as e:
-                _LOGGER.debug("Failed to fetch device state: %s", e)
+            # Sync display mode with device state on first poll
+            # If device is in a built-in theme, respect that
+            if self._device_state and self._device_state.theme is not None:
+                device_theme = self._device_state.theme
+                if (
+                    self.device.is_builtin_theme(device_theme)
+                    and self._display_mode == "custom"
+                    and not self._custom_display_requested
+                ):
+                    # Device is in built-in mode but we thought we were in custom
+                    # This can happen on startup - sync to device state
+                    _LOGGER.debug(
+                        "Syncing display mode from device: builtin (theme=%d)",
+                        device_theme,
+                    )
+                    self._display_mode = "builtin"
+                    self._builtin_theme = device_theme
 
             # Skip rendering when in built-in mode
             # The device handles display in built-in modes (Clock, Weather, System Info)
@@ -1336,6 +1353,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     "Skipping render - device in built-in mode (theme=%d)",
                     self._builtin_theme,
                 )
+                self._reset_backoff()
                 return {
                     "success": True,
                     "builtin_mode": True,
@@ -1385,6 +1403,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             self.applied_pixel_brightness = rendered_pixel_brightness
             self._last_update_success = True
             self._last_update_time = time.time()
+            self._last_delivery_monotonic = time.monotonic()
+            self._reset_backoff()
 
             _LOGGER.debug(
                 "Display update completed: screen=%s, size=%.1fKB",
@@ -1419,7 +1439,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         """
         # Calculate backoff: 1, 2, 4, 8, ... up to MAX_BACKOFF_MULTIPLIER
         multiplier = min(2 ** min(self._consecutive_failures, 10), MAX_BACKOFF_MULTIPLIER)
-        new_interval = self._base_update_interval * multiplier
+        new_interval = min(300, min(self._base_update_interval, 30) * multiplier)
+        self._next_retry_at = time.monotonic() + new_interval
         self.update_interval = timedelta(seconds=new_interval)
         _LOGGER.debug(
             "Applied backoff: interval=%ds (multiplier=%dx, failures=%d)",
@@ -1432,6 +1453,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         """Reset backoff state after successful connection."""
         self._consecutive_failures = 0
         self._device_offline = False
+        self._next_retry_at = 0
         self.update_interval = timedelta(seconds=self._base_update_interval)
 
     def _log_offline_status(self, message: str) -> None:

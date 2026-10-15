@@ -52,6 +52,11 @@ class GeekMagicStatusSensor(GeekMagicEntity, SensorEntity):
         super().__init__(coordinator, "status")
 
     @property
+    def available(self) -> bool:
+        """Keep disconnection and recovery diagnostics visible during outages."""
+        return True
+
+    @property
     def native_value(self) -> str:
         """Return connection status."""
         if self.coordinator.last_update_success:
@@ -66,6 +71,7 @@ class GeekMagicStatusSensor(GeekMagicEntity, SensorEntity):
             "refresh_interval": self.coordinator.options.get("refresh_interval", 30),
         }
         attrs.update(self.coordinator.device.recovery_diagnostics)
+        attrs.update(self.coordinator.event_refresh_diagnostics)
 
         if self.coordinator.device_state:
             attrs["theme"] = self.coordinator.device_state.theme

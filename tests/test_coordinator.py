@@ -105,17 +105,11 @@ class TestCoordinatorEventRefresh:
 
         assert coordinator._tracked_entity_ids() == {"sensor.room"}
 
-    def test_start_and_stop_manage_state_and_minute_listeners(
-        self, hass, coordinator_device
-    ):
+    def test_start_and_stop_manage_state_and_minute_listeners(self, hass, coordinator_device):
         coordinator = GeekMagicCoordinator(
             hass,
             coordinator_device,
-            {
-                CONF_WIDGETS: [
-                    {"type": "entity", "slot": 0, "entity_id": "sensor.room"}
-                ]
-            },
+            {CONF_WIDGETS: [{"type": "entity", "slot": 0, "entity_id": "sensor.room"}]},
         )
         cancel_state = MagicMock()
         cancel_minute = MagicMock()
@@ -162,17 +156,11 @@ class TestCoordinatorEventRefresh:
         assert coordinator.event_refresh_diagnostics["last_reasons"] == ["event"]
 
     @pytest.mark.asyncio
-    async def test_real_home_assistant_state_event_requests_refresh(
-        self, hass, coordinator_device
-    ):
+    async def test_real_home_assistant_state_event_requests_refresh(self, hass, coordinator_device):
         coordinator = GeekMagicCoordinator(
             hass,
             coordinator_device,
-            {
-                CONF_WIDGETS: [
-                    {"type": "entity", "slot": 0, "entity_id": "sensor.room"}
-                ]
-            },
+            {CONF_WIDGETS: [{"type": "entity", "slot": 0, "entity_id": "sensor.room"}]},
         )
         coordinator.async_request_refresh = AsyncMock()  # type: ignore[method-assign]
         coordinator.start_event_refresh()
@@ -1041,6 +1029,9 @@ class TestCoordinatorBackoff:
         coordinator._device_offline = True
         coordinator._consecutive_failures = 10
         coordinator._apply_backoff()
+
+        # Advance beyond the enforced recovery deadline.
+        coordinator._next_retry_at = 0
 
         # Set up successful connection test
         backoff_device.test_connection = AsyncMock(

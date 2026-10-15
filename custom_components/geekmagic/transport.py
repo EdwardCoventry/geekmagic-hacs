@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 import aiohttp
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 TIMEOUT = aiohttp.ClientTimeout(total=30)
 
@@ -35,6 +40,7 @@ class DeviceTransport:
         self._session = session
         self._owns_session = session is None
         self.source_address = source_address
+        self._request_lock = asyncio.Lock()
 
     @property
     def session(self) -> aiohttp.ClientSession | None:
@@ -74,13 +80,24 @@ class DeviceTransport:
     async def check_device_response(self, response: aiohttp.ClientResponse, action: str) -> None:
         """Raise for HTTP errors and firmware-level FAIL responses."""
         response.raise_for_status()
-        try:
-            text = (await response.text()).strip()
-        except Exception:
-            return
+        text = (await response.text()).strip()
 
         if text.upper() == "FAIL":
             raise DeviceRejectedError(f"Device rejected {action}: {text}")
+
+    @asynccontextmanager
+    async def _request(
+        self, method: str, path: str, **kwargs: Any
+    ) -> AsyncIterator[aiohttp.ClientResponse]:
+        """Serialize firmware I/O and bound it even with HA's shared session."""
+        async with self._request_lock, asyncio.timeout(30):
+            session = await self.get_session()
+            kwargs.setdefault("timeout", TIMEOUT)
+            # ESP firmware has few sockets; do not leave pooled keep-alives open.
+            kwargs["headers"] = {"Connection": "close"}
+            request = session.post if method == "POST" else session.get
+            async with request(f"{self.base_url}{path}", **kwargs) as response:
+                yield response
 
     async def get_json(
         self,
@@ -88,9 +105,8 @@ class DeviceTransport:
         request_timeout: aiohttp.ClientTimeout | None = None,
     ) -> dict[str, object]:
         """Fetch a JSON object from the device."""
-        session = await self.get_session()
         kwargs = {"timeout": request_timeout} if request_timeout is not None else {}
-        async with session.get(f"{self.base_url}{path}", **kwargs) as response:
+        async with self._request("GET", path, **kwargs) as response:
             response.raise_for_status()
             data = await response.json(content_type=None)
             if not isinstance(data, dict):
@@ -100,8 +116,7 @@ class DeviceTransport:
     async def get_text(self, path: str) -> str:
         """Fetch text from the device."""
         try:
-            session = await self.get_session()
-            async with session.get(f"{self.base_url}{path}") as response:
+            async with self._request("GET", path) as response:
                 response.raise_for_status()
                 return await response.text()
         except aiohttp.ClientResponseError as err:
@@ -112,8 +127,7 @@ class DeviceTransport:
     async def get_bytes(self, path: str) -> bytes:
         """Fetch bytes from the device."""
         try:
-            session = await self.get_session()
-            async with session.get(f"{self.base_url}{path}") as response:
+            async with self._request("GET", path) as response:
                 response.raise_for_status()
                 return await response.read()
         except aiohttp.ClientResponseError as err:
@@ -123,8 +137,7 @@ class DeviceTransport:
 
     async def get_checked(self, path: str, action: str) -> None:
         """Run a GET request that must return OK rather than FAIL."""
-        session = await self.get_session()
-        async with session.get(f"{self.base_url}{path}") as response:
+        async with self._request("GET", path) as response:
             await self.check_device_response(response, action)
 
     async def post_file(
@@ -143,9 +156,8 @@ class DeviceTransport:
             filename=filename,
             content_type=content_type,
         )
-        session = await self.get_session()
-        async with session.post(f"{self.base_url}{path}", data=form) as response:
-            response.raise_for_status()
+        async with self._request("POST", path, data=form) as response:
+            await self.check_device_response(response, "image upload")
 
     @staticmethod
     def is_malformed_firmware_response(err: aiohttp.ClientResponseError) -> bool:
@@ -157,6 +169,11 @@ class DeviceTransport:
 
     async def raw_http_get(self, path: str) -> bytes:
         """Fallback HTTP/1.0 GET for firmware responses aiohttp refuses to parse."""
+        async with self._request_lock, asyncio.timeout(30):
+            return await self._raw_http_get(path)
+
+    async def _raw_http_get(self, path: str) -> bytes:
+        """Perform the raw request under the same bounded transport lock."""
         parsed = urlparse(self.base_url)
         host = parsed.hostname or self.host
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
@@ -172,7 +189,9 @@ class DeviceTransport:
             raw = await reader.read()
         finally:
             writer.close()
-            await writer.wait_closed()
+            # Closing the socket must not create another unbounded wait.
+            async with asyncio.timeout(1):
+                await writer.wait_closed()
 
         header, _, body = raw.partition(b"\r\n\r\n")
         status_line = header.splitlines()[0] if header else b""
