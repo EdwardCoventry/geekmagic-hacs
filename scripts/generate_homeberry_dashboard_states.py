@@ -254,6 +254,7 @@ def _layout() -> FullscreenLayout:
                 slot=0,
                 entity_id=CODEX,
                 options={
+                    "reset_flash_enabled": True,
                     "weather_entity_id": WEATHER,
                     "scene_entity_id": SCENE,
                     "indoor_temperature_entity_id": INDOOR,

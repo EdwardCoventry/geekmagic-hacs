@@ -268,6 +268,7 @@ def test_unavailable_temperatures_do_not_receive_hotter_underlines(
 
 def test_full_quota_alternates_dashboard_and_reset_faces():
     dashboard = widget()
+    dashboard.config.options["reset_flash_enabled"] = True
     html = dashboard.render_html(
         CTX,
         state("100", activity_state="fresh", celebration=True),
@@ -287,7 +288,9 @@ def test_full_quota_alternates_dashboard_and_reset_faces():
 def test_full_quota_does_not_flash_without_explicit_active_fresh_window(
     activity_state, celebration
 ):
-    html = widget().render_html(
+    dashboard = widget()
+    dashboard.config.options["reset_flash_enabled"] = True
+    html = dashboard.render_html(
         CTX,
         state("100", activity_state=activity_state, celebration=celebration),
     )
@@ -556,3 +559,19 @@ def test_closed_window_guidance_shows_forecast_reopening_time():
     assert '<span class="hbd-guidance-stacked-copy"><span>WINDOW CLOSED</span>' in html
     assert "<span>UNTIL 11PM</span>" in html
     assert "hbd-guidance-stacked" in html
+
+
+@pytest.mark.parametrize("flag", [None, False])
+def test_reset_flash_is_disabled_even_during_fresh_reset(flag):
+    dashboard = widget()
+    if flag is not None:
+        dashboard.config.options["reset_flash_enabled"] = flag
+    current = state("100", activity_state="fresh", celebration=True)
+
+    assert dashboard.is_animated() is False
+    assert dashboard.snapshot(current).reset_celebration_active is False
+    body = dashboard.render_html(CTX, current).split("</style>", 1)[1]
+    assert "hbd-dashboard" in body
+    assert ">100%</div>" in body
+    assert "RESET!!" not in body
+    assert "hbd-full-b" not in body

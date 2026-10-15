@@ -1,4 +1,4 @@
-"""Fullscreen Homeberry glance dashboard with Codex reset animation."""
+"""Fullscreen Homeberry glance dashboard with optional Codex reset animation."""
 
 from __future__ import annotations
 
@@ -107,6 +107,12 @@ class HomeberryDashboardWidget(Widget):
         "entity_domains": ["sensor"],
         "options": [
             {
+                "key": "reset_flash_enabled",
+                "type": "boolean",
+                "label": "Flash on Codex reset",
+                "default": False,
+            },
+            {
                 "key": "weather_entity_id",
                 "type": "entity",
                 "label": "Weather entity",
@@ -173,8 +179,8 @@ class HomeberryDashboardWidget(Widget):
         return entities
 
     def is_animated(self) -> bool:
-        """The full state alternates between dashboard and reset faces."""
-        return True
+        """Animate reset celebrations only when explicitly enabled."""
+        return self.config.options.get("reset_flash_enabled") is True
 
     def animation_seconds(self) -> float:
         return 2.0
@@ -299,7 +305,8 @@ class HomeberryDashboardWidget(Widget):
         guidance = self._thermal_guidance_snapshot(raw_guidance)
         raw_activity = scene.attributes.get("codex_weekly_activity") if scene is not None else None
         reset_celebration_active = bool(
-            isinstance(raw_activity, dict)
+            self.is_animated()
+            and isinstance(raw_activity, dict)
             and raw_activity.get("state") == "fresh"
             and raw_activity.get("celebration_active") is True
         )
