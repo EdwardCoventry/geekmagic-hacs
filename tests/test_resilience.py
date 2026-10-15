@@ -149,12 +149,17 @@ async def test_upload_fail_body_and_body_timeout_are_not_success():
 async def test_raw_firmware_read_is_bounded_and_releases_socket():
     transport = DeviceTransport("display")
     reader = MagicMock()
-    reader.read = AsyncMock(side_effect=TimeoutError())
+    async def stalled_read():
+        await asyncio.Future()
+
+    reader.read = stalled_read
+    real_timeout = asyncio.timeout
     writer = MagicMock()
     writer.drain = AsyncMock()
     writer.wait_closed = AsyncMock()
     with (
         patch("asyncio.open_connection", AsyncMock(return_value=(reader, writer))),
+        patch("asyncio.timeout", side_effect=lambda _seconds: real_timeout(0.01)),
         pytest.raises(TimeoutError),
     ):
         await transport.raw_http_get("/image/test.jpg")
