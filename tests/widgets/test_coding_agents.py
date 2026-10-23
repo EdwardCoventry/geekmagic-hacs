@@ -133,7 +133,8 @@ def test_eta_vs_reset(forecast, text):
 
 def test_exhausted_quota_and_stale_values():
     html = render(usage=usage(0, projected_exhaustion_at="2026-10-23T12:00:00Z"))
-    assert "0%" in html and "Resets Sat 12 PM" in html
+    assert 'ag-percent" style="color:#8A9DFF">0%' in html
+    assert "Resets Sat 12 PM" in html
     assert 'color:#8A9DFF">Resets' in html
     assert "background:#FF5A5F" in render(usage=usage(14))
     stale = usage()
@@ -187,3 +188,12 @@ def test_extra_entities_and_reset_flash_preserved():
         ),
     )
     assert '<div class="ag-reset">' in html
+
+
+def test_long_job_titles_are_measured_and_end_with_visible_ellipsis():
+    name = "A very long task title that must never run into its age or off the display"
+    html = render([job(name=name)])
+    assert name not in html and "…</span>" in html
+    alert = render([job("waiting", name=name)])
+    assert name not in alert and "…</span>" in alert
+    assert 'ag-alert-age">4m' in alert

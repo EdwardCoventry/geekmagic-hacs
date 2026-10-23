@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from html import escape
 from typing import Any, ClassVar
 
+from ._textfit import TextMetrics
 from .base import Widget
 from .state import WidgetState
 
@@ -447,17 +448,38 @@ class CodingAgentsWidget(Widget):
             raise ValueError("host_aliases must be a JSON object of non-empty names")
         return {k.casefold(): v.strip().upper()[:3] for k, v in aliases.items()}
 
-    def chip(self, job: dict, aliases: dict, identity: str) -> str:
+    @staticmethod
+    def host_label(job: dict, aliases: dict) -> str:
         if job["display_provider"] == "homebot":
             name = {"fast": "HBF", "power": "HBP"}.get(job.get("homebot_lane"), "HB?")
         else:
             keys = [str(job.get(k) or "") for k in ("host", "display_name", "hostname")]
             name = next((aliases[k.casefold()] for k in keys if k.casefold() in aliases), None)
             name = name or next((k.upper()[:3] for k in keys if k), "???")
+        return name
+
+    def chip(self, job: dict, aliases: dict, identity: str) -> str:
+        name = self.host_label(job, aliases)
         return (
             f'<span class="ag-chip">{logo(job["display_provider"], identity)}'
-            f'<span class="ag-host">{escape(name)}</span>'
-            f"</span>"
+            f'<span class="ag-host">{escape(name)}</span></span>'
+        )
+
+    def title(self, job: dict, aliases: dict, right: str, *, alert: bool = False) -> str:
+        # Blitz has no native text-overflow ellipsis. Use its own font shaper,
+        # as the other widgets do, with the exact row/chip/gap dimensions.
+        metrics = TextMetrics()
+        host = self.host_label(job, aliases)
+        host_px = 11 if alert else 10
+        chip_width = (31 if alert else 26) + metrics.width(
+            host, host_px, "semibold", tracking=0.5 / host_px
+        )
+        age_width = metrics.width(right, 12 if alert else 11, "extrabold")
+        width = 211 - chip_width - age_width if alert else 222 - chip_width - max(22, age_width)
+        return escape(
+            metrics.truncate(
+                job.get("name") or "Untitled task", 14 if alert else 13, width, "extrabold"
+            )
         )
 
     @staticmethod
@@ -554,7 +576,7 @@ class CodingAgentsWidget(Widget):
             rows.append(
                 f'<div class="ag-row {status}">{self.chip(job, aliases, str(i))}'
                 f'<span class="ag-title">'
-                f"{escape(job.get('name') or 'Untitled task')}</span>"
+                f"{self.title(job, aliases, right)}</span>"
                 f'<span class="ag-age">{right}</span>'
                 f"</div>"
             )
@@ -568,13 +590,16 @@ class CodingAgentsWidget(Widget):
                 if error
                 else ("#FF9F0A", "255,159,10", "NEEDS YOU")
             )
+            attention_title = self.title(
+                attention, aliases, age(attention, now, alert=True), alert=True
+            )
             bottom = (
                 f'<div class="ag-alert" style="color:{color};border-color:{color};'
                 f'background:rgba({rgb},.14)">{self.chip(attention, aliases, "alert")}'
                 f'<div class="ag-alert-copy">'
                 f'<span class="ag-alert-label">{label}</span>'
                 f'<span class="ag-alert-title">'
-                f"{escape(attention.get('name') or 'Untitled task')}</span>"
+                f"{attention_title}</span>"
                 f"</div>"
                 f'<span class="ag-alert-age">{age(attention, now, alert=True)}</span>'
                 f"</div>"
@@ -591,6 +616,7 @@ class CodingAgentsWidget(Widget):
                 weekly = windows.get("seven_day", {})
                 color, stale = COLORS[provider], bool(sample.get("stale"))
                 bar, percent = self.bar(weekly, color, stale)
+                percent_style = f' style="color:{color}"' if percent == "0%" else ""
                 short = ""
                 if five:
                     shortbar, shortpct = self.bar(windows.get("five_hour", {}), color, stale)
@@ -606,7 +632,7 @@ class CodingAgentsWidget(Widget):
                     f'<section class="ag-column" data-provider="{provider}">'
                     f'<div class="ag-provider">{logo(provider, "usage-" + provider)}'
                     f'<span class="ag-provider-name" style="color:{color}">{label}</span>'
-                    f'<span class="ag-percent">{percent}</span>'
+                    f'<span class="ag-percent"{percent_style}>{percent}</span>'
                     f"</div>{short}{bar}"
                     f'<div class="ag-reset-line" style="color:{linecolor}">{reset_text}</div>'
                     f"</section>"
