@@ -365,6 +365,28 @@ _FORBIDDEN_COLOR_TOKENS: tuple[tuple[str, str], ...] = (
 # of theme, so neutral hex is permitted. Everywhere else, hex is banned.
 _NEUTRAL_HEX = {"#000", "#fff", "#000000", "#ffffff"}
 _HEX_ALLOWED: dict[str, set[str]] = {
+    # Approved AgentsA2 canvas uses a fixed product/provider palette.
+    "coding_agents.py": {
+        "#000000",
+        "#3a3c42",
+        "#8a8a8e",
+        "#ff5a5f",
+        "#d97757",
+        "#9e9ea1",
+        "#8a9dff",
+        "#1c1d20",
+        "#5560ff",
+        "#a1a1a6",
+        "#ff9f0a",
+        "#b1a7ff",
+        "#ffffff",
+        "#7a9dff",
+        "#e8457a",
+        "#2f3136",
+        "#f0f0f2",
+        "#32d74b",
+        "#666669",
+    },
     "camera.py": _NEUTRAL_HEX,
     # Purpose-built quota face has an explicit product palette independent
     # of the selectable dashboard theme.
