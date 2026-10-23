@@ -386,6 +386,12 @@ _HEX_ALLOWED: dict[str, set[str]] = {
         "#f0f0f2",
         "#32d74b",
         "#666669",
+        # Glance canvas: device marks and its larger, brighter text.
+        "#4cc2ff",
+        "#e3e5e8",
+        "#f5f7fa",
+        "#a9acb2",
+        "#c7cbd1",
     },
     "camera.py": _NEUTRAL_HEX,
     # Purpose-built quota face has an explicit product palette independent

@@ -64,11 +64,31 @@ BERRY = (
     'circle cx="16.4" cy="15" r="3.1"/><circle cx="12" cy="14.2" r="3.1"/><circle cx='
     '"12" cy="19.2" r="3.1"/></g>'
 )
+# Simple Icons "apple" mark; the Windows mark is drawn as four squares.
+APPLE_PATH = (
+    "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 "
+    "3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 "
+    "3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 "
+    "1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 "
+    "2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 "
+    "3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 "
+    "2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"
+)
+WINDOWS = (
+    '<g fill="#4CC2FF"><rect x="2" y="2" width="9.5" height="9.5" rx="0.8"/>'
+    '<rect x="12.5" y="2" width="9.5" height="9.5" rx="0.8"/>'
+    '<rect x="2" y="12.5" width="9.5" height="9.5" rx="0.8"/>'
+    '<rect x="12.5" y="12.5" width="9.5" height="9.5" rx="0.8"/></g>'
+)
 
 
-def logo(provider: str, identity: str) -> str:
-    if provider == "homebot":
+def logo(provider: str, identity: str, size: int = 13) -> str:
+    if provider in {"homebot", "pi"}:
         content = BERRY
+    elif provider == "windows":
+        content = WINDOWS
+    elif provider == "apple":
+        content = f'<path fill="#E3E5E8" d="{APPLE_PATH}"/>'
     elif provider == "claude":
         content = f'<path fill="#D97757" d="{CLAUDE_PATH}"/>'
     else:
@@ -78,7 +98,7 @@ def logo(provider: str, identity: str) -> str:
             '<stop offset="1" stop-color="#5560FF"/></linearGradient></defs>'
             f'<path fill="url(#cg-{identity})" d="{CODEX_PATH}"/>'
         )
-    return f'<svg viewBox="0 0 24 24" width="13" height="13">{content}</svg>'
+    return f'<svg viewBox="0 0 24 24" width="{size}" height="{size}">{content}</svg>'
 
 
 def instant(value: Any) -> datetime | None:
@@ -382,6 +402,124 @@ animation:ag-reset 2s steps(1,end) infinite}
 50%,100%{opacity:1}
 }
 
+.gl{position:absolute;
+inset:0;
+width:240px;
+height:240px;
+overflow:hidden;
+box-sizing:border-box;
+padding:4px 2px;
+background:#000000;
+color:#F5F7FA;
+font-family:Nunito,'DejaVu Sans',sans-serif;
+font-weight:900;
+display:flex;
+flex-direction:column;
+gap:7px}
+
+.gl-tiles{flex:1;
+min-height:0;
+display:flex;
+gap:4px}
+
+.gl-tile{flex:1;
+min-width:0;
+box-sizing:border-box;
+border-radius:16px;
+border:1.5px solid;
+overflow:hidden;
+display:flex;
+flex-direction:column;
+align-items:center;
+justify-content:space-evenly;
+padding:6px 4px}
+
+.gl-num{font-weight:1000;
+line-height:.85;
+letter-spacing:-2px;
+font-variant-numeric:tabular-nums}
+.gl-row{display:flex;
+align-items:center;
+justify-content:center;
+gap:6px}
+.gl-pair{display:flex;
+align-items:center;
+gap:3px}
+.gl-count{font-size:19px;
+font-weight:1000;
+line-height:1;
+font-variant-numeric:tabular-nums}
+.gl-host{font-size:13px;
+font-weight:1000;
+color:#A9ACB2}
+.gl-n2 .gl-num{font-size:72px}
+.gl-n2 .gl-row{gap:10px}
+.gl-n2 .gl-count{font-size:24px}
+.gl-n3 .gl-num{font-size:56px}
+
+.gl-wide{flex-direction:row;
+align-items:center;
+justify-content:flex-start;
+gap:8px;
+padding:0 14px}
+.gl-main{flex:1;
+display:flex;
+flex-direction:column}
+.gl-wide .gl-num{font-size:104px;
+letter-spacing:-4px}
+.gl-label{margin-top:10px;
+font-size:18px;
+font-weight:1000;
+letter-spacing:.6px}
+.gl-side{flex:none;
+align-self:stretch;
+display:flex;
+flex-direction:column;
+justify-content:space-evenly}
+.gl-side .gl-row{justify-content:flex-start;
+gap:12px}
+.gl-side .gl-pair{gap:5px}
+.gl-side .gl-count{font-size:26px}
+
+.gl-quiet{flex:1;
+display:flex;
+flex-direction:column;
+justify-content:center;
+padding-left:6px;
+color:#8A8A8E}
+.gl-quiet strong{font-size:44px;
+font-weight:1000;
+line-height:1}
+.gl-quiet span{margin-top:6px;
+font-size:17px;
+font-weight:1000}
+
+.gl-usage{flex:none;
+display:flex;
+flex-direction:column;
+gap:7px;
+padding:0 2px 1px}
+.gl-meter{display:flex;
+flex-direction:column;
+gap:4px}
+.gl-meter-head{height:22px;
+display:flex;
+align-items:center;
+gap:7px}
+.gl-percent{font-size:24px;
+font-weight:1000;
+line-height:1;
+letter-spacing:-.5px;
+font-variant-numeric:tabular-nums}
+.gl-eta{flex:1;
+text-align:right;
+font-size:15px;
+font-weight:1000;
+white-space:nowrap;
+color:#C7CBD1}
+.gl .ag-bar{height:12px;
+border-radius:6px}
+
 </style>"""
 
 
@@ -392,6 +530,13 @@ class CodingAgentsWidget(Widget):
         "needs_entity": True,
         "entity_domains": ["sensor"],
         "options": [
+            {
+                "key": "layout",
+                "type": "select",
+                "label": "Layout",
+                "options": ["glance", "list"],
+                "default": "glance",
+            },
             {
                 "key": "show_five_hour",
                 "type": "boolean",
@@ -551,6 +696,120 @@ class CodingAgentsWidget(Widget):
         }
         jobs.sort(key=lambda j: (priority[j["display_state"]], -stamp(j)))
         aliases = self.aliases()
+        if self.config.options.get("layout", "glance") == "list":
+            body = self.list_body(jobs, aliases, data, now)
+        else:
+            body = self.glance(jobs, aliases, data, now)
+        return CSS + body + self.reset_flash(state)
+
+    def reset_flash(self, state: WidgetState) -> str:
+        scene = state.entities.get(self.config.options.get("scene_entity_id", ""))
+        activity = scene.attributes.get("codex_weekly_activity", {}) if scene else {}
+        if (
+            self.is_animated()
+            and activity.get("state") == "fresh"
+            and activity.get("celebration_active")
+        ):
+            return '<div class="ag-reset">CODEX<br>RESET!!</div>'
+        return ""
+
+    def device(self, job: dict, aliases: dict) -> str:
+        if job["display_provider"] == "homebot":
+            return "pi"
+        label = self.host_label(job, aliases)
+        return {"PC": "windows", "MAC": "apple", "PI": "pi"}.get(label, label)
+
+    def pairs(self, keys: list[str], size: int, identity: str) -> str:
+        # Unmapped hosts stay visible as their 3-letter label instead of an icon.
+        known = {"windows", "apple", "pi", "claude", "codex", "homebot"}
+        order = ["windows", "apple", "pi", "claude", "codex", "homebot"]
+        counts = {k: keys.count(k) for k in dict.fromkeys(keys)}
+        ranked = sorted(counts, key=lambda k: (order.index(k) if k in known else 99, k))
+        return "".join(
+            '<span class="gl-pair">'
+            + (
+                logo(k, f"{identity}-{k}", size)
+                if k in known
+                else f'<span class="gl-host">{escape(k)}</span>'
+            )
+            + f'<span class="gl-count">{counts[k]}</span></span>'
+            for k in ranked
+        )
+
+    def glance(self, jobs: list[dict], aliases: dict, data: dict, now: datetime) -> str:
+        states = [
+            ("working", "RUNNING", "#32D74B", "50,215,75", ".10"),
+            ("waiting", "NEED YOU", "#FF9F0A", "255,159,10", ".14"),
+            ("error", "ERROR", "#FF5A5F", "255,90,95", ".14"),
+        ]
+        active = [
+            (s, [j for j in jobs if j["display_state"] == s[0]])
+            for s in states
+            if any(j["display_state"] == s[0] for j in jobs)
+        ]
+        n = len(active)
+        tiles = []
+        for (key, label, color, rgb, alpha), members in active:
+            size = {1: 22, 2: 20}.get(n, 16)
+            devices = self.pairs([self.device(j, aliases) for j in members], size, key + "-d")
+            providers = self.pairs([j["display_provider"] for j in members], size, key + "-p")
+            rows = f'<div class="gl-row">{devices}</div><div class="gl-row">{providers}</div>'
+            style = f"border-color:{color};background:rgba({rgb},{alpha})"
+            number = f'<span class="gl-num" style="color:{color}">{len(members)}</span>'
+            if n == 1:
+                caption = "ERRORS" if key == "error" and len(members) > 1 else label
+                tiles.append(
+                    f'<div class="gl-tile gl-wide" data-state="{key}" style="{style}">'
+                    f'<div class="gl-main">{number}'
+                    f'<span class="gl-label" style="color:{color}">{caption}</span></div>'
+                    f'<div class="gl-side">{rows}</div></div>'
+                )
+            else:
+                tiles.append(
+                    f'<div class="gl-tile" data-state="{key}" style="{style}">{number}{rows}</div>'
+                )
+        top = (
+            f'<div class="gl-tiles gl-n{n}">{"".join(tiles)}</div>'
+            if tiles
+            else '<div class="gl-quiet"><strong>All quiet</strong>'
+            "<span>No agents running</span></div>"
+        )
+        meters = []
+        for provider in ("claude", "codex"):
+            sample = max(
+                (u for u in data.get("usage", []) if u.get("provider") == provider),
+                key=stamp,
+                default={},
+            )
+            weekly = {w.get("name"): w for w in sample.get("windows", [])}.get("seven_day", {})
+            color, stale = COLORS[provider], bool(sample.get("stale"))
+            bar, percent = self.bar(weekly, color, stale)
+            remaining = weekly.get("remaining_percent")
+            percent_color = (
+                "#8A8A8E"
+                if percent == "--"
+                else color
+                if percent == "0%"
+                else "#FF5A5F"
+                if isinstance(remaining, (int, float)) and remaining < 15
+                else "#F5F7FA"
+            )
+            captured = instant(sample.get("occurred_at"))
+            if stale and captured:
+                line, line_color = f"Stale · {captured.astimezone(now.tzinfo):%H:%M}", "#9E9EA1"
+            else:
+                line = self.reset_line(weekly, now, stale)
+                line_color = color if line.startswith("Resets") else "#C7CBD1"
+            meters.append(
+                f'<section class="gl-meter" data-provider="{provider}">'
+                f'<div class="gl-meter-head">{logo(provider, "meter-" + provider, 20)}'
+                f'<span class="gl-percent" style="color:{percent_color}">{percent}</span>'
+                f'<span class="gl-eta" style="color:{line_color}">{line}</span></div>'
+                f"{bar}</section>"
+            )
+        return f'<div class="gl">{top}<div class="gl-usage">{"".join(meters)}</div></div>'
+
+    def list_body(self, jobs: list[dict], aliases: dict, data: dict, now: datetime) -> str:
         counts = "".join(
             f'<span class="ag-count-{s}">● {n} {caption}</span>'
             for s, caption in (("working", "working"), ("waiting", "waiting"), ("error", "error"))
@@ -639,7 +898,7 @@ class CodingAgentsWidget(Widget):
                 )
             bottom = '<div class="ag-usage">' + "".join(columns) + "</div>"
         empty = '<div class="ag-empty">No reported jobs</div>' if not jobs else ""
-        body = (
+        return (
             f'<div class="ag">'
             f'<header class="ag-head">'
             f"<span>AGENTS</span>"
@@ -649,12 +908,3 @@ class CodingAgentsWidget(Widget):
             f'<div class="ag-bottom">{bottom}</div>'
             f"</div>"
         )
-        scene = state.entities.get(self.config.options.get("scene_entity_id", ""))
-        activity = scene.attributes.get("codex_weekly_activity", {}) if scene else {}
-        if (
-            self.is_animated()
-            and activity.get("state") == "fresh"
-            and activity.get("celebration_active")
-        ):
-            body += '<div class="ag-reset">CODEX<br>RESET!!</div>'
-        return CSS + body

@@ -10,6 +10,7 @@ NOW = datetime(2026, 10, 23, 12, tzinfo=UTC)
 
 
 def render(sessions=None, usage=None, tasks=None, notifications=None, homebot=None, **options):
+    options.setdefault("layout", "list")
     widget = CodingAgentsWidget(
         WidgetConfig(widget_type="coding_agents", entity_id="sensor.agents", options=options)
     )
@@ -197,3 +198,68 @@ def test_long_job_titles_are_measured_and_end_with_visible_ellipsis():
     alert = render([job("waiting", name=name)])
     assert name not in alert and "…</span>" in alert
     assert 'ag-alert-age">4m' in alert
+
+
+def glance(*args, **options):
+    return render(*args, layout="glance", **options).split("</style>", 1)[1]
+
+
+def test_glance_is_the_default_layout():
+    config = WidgetConfig(widget_type="coding_agents", entity_id="sensor.agents")
+    widget = CodingAgentsWidget(config)
+    state = WidgetState(entity=EntityState("sensor.agents", "1", {}), now=NOW)
+    html = widget.render_html(None, state).split("</style>", 1)[1]
+    assert 'class="gl"' in html and "ag-list" not in html
+
+
+def test_glance_single_state_is_wide_with_device_and_provider_counts():
+    jobs = [
+        job(session_id="a"),
+        job(session_id="b"),
+        job(session_id="c", host="e1", provider="claude"),
+    ]
+    html = glance(jobs, usage=usage())
+    assert html.count("data-state=") == 1 and "gl-wide" in html and ">RUNNING<" in html
+    assert 'class="gl-num" style="color:#32D74B">3<' in html
+    # PC then Mac on the device row, Claude then Codex on the provider row.
+    devices, providers = html.split('class="gl-row"')[1:3]
+    assert devices.index("#4CC2FF") < devices.index("#E3E5E8")
+    assert devices.split('gl-count">')[1].startswith("2")
+    assert providers.index("#D97757") < providers.index("cg-")
+
+
+def test_glance_orders_states_and_drops_labels_with_several_tiles():
+    jobs = [
+        job("failed", session_id="e"),
+        job("waiting", session_id="w"),
+        job(session_id="r"),
+    ]
+    html = glance(jobs)
+    assert html.count("data-state=") == 3 and "gl-wide" not in html and "gl-label" not in html
+    order = [html.index(f'data-state="{s}"') for s in ("working", "waiting", "error")]
+    assert order == sorted(order)
+    two = glance([job("waiting", session_id="w"), job(session_id="r")])
+    assert "gl-n2" in two and 'data-state="error"' not in two and "gl-label" not in two
+
+
+def test_glance_quiet_unmapped_hosts_and_homebot():
+    assert "All quiet" in glance([job("idle")])
+    assert 'gl-host">ZZZ<' in glance([job(host="zzz-machine")])
+    hb = {"tasks": [{**job(session_id="p", homebot_lane="power"), "task_status": "in_progress"}]}
+    html = glance(homebot=hb, homebot_entity_id="sensor.homebot")
+    assert html.count("#E8457A") == 2  # Pi device and Homebot provider marks
+
+
+def test_glance_usage_rows_are_full_width_claude_first():
+    claude = {
+        "provider": "claude",
+        "occurred_at": "2026-10-23T10:36:00Z",
+        "stale": True,
+        "windows": [{"name": "seven_day", "remaining_percent": 95}],
+    }
+    html = glance(usage=[*usage(5, projected_exhaustion_at="2026-10-23T16:00:00Z"), claude])
+    assert html.index('data-provider="claude"') < html.index('data-provider="codex"')
+    assert "Stale · 10:36" in html and 'color:#8A8A8E">--' in html
+    assert 'color:#FF5A5F">5%' in html and "ETA Fri afternoon" in html
+    out = glance(usage=usage(0))
+    assert 'color:#8A9DFF">0%' in out and 'color:#8A9DFF">Resets Sat 12 PM' in out
