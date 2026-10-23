@@ -392,6 +392,7 @@ _HEX_ALLOWED: dict[str, set[str]] = {
         "#f5f7fa",
         "#a9acb2",
         "#c7cbd1",
+        "#409cff",  # done (unread) rows
     },
     "camera.py": _NEUTRAL_HEX,
     # Purpose-built quota face has an explicit product palette independent

@@ -9,7 +9,16 @@ from custom_components.geekmagic.widgets.state import EntityState, WidgetState
 NOW = datetime(2026, 10, 23, 12, tzinfo=UTC)
 
 
-def render(sessions=None, usage=None, tasks=None, notifications=None, homebot=None, **options):
+def render(
+    sessions=None,
+    usage=None,
+    tasks=None,
+    notifications=None,
+    homebot=None,
+    *,
+    reads=None,
+    **options,
+):
     options.setdefault("layout", "list")
     widget = CodingAgentsWidget(
         WidgetConfig(widget_type="coding_agents", entity_id="sensor.agents", options=options)
@@ -23,6 +32,7 @@ def render(sessions=None, usage=None, tasks=None, notifications=None, homebot=No
                 "tasks": tasks or [],
                 "usage": usage or [],
                 "notifications": notifications or [],
+                "read_states": reads or [],
             },
         ),
         entities={"sensor.homebot": EntityState("sensor.homebot", "0", homebot or {})},
@@ -212,34 +222,60 @@ def test_glance_is_the_default_layout():
     assert 'class="gl"' in html and "ag-list" not in html
 
 
-def test_glance_single_state_is_wide_with_device_and_provider_counts():
+def read(*ids, provider="codex", host="windows"):
+    return {"provider": provider, "host": host, "unread_session_ids": list(ids)}
+
+
+def test_glance_single_state_row_has_device_and_provider_counts():
     jobs = [
         job(session_id="a"),
         job(session_id="b"),
         job(session_id="c", host="e1", provider="claude"),
     ]
     html = glance(jobs, usage=usage())
-    assert html.count("data-state=") == 1 and "gl-wide" in html and ">RUNNING<" in html
+    assert html.count("data-state=") == 1 and "gl-n1" in html
     assert 'class="gl-num" style="color:#32D74B">3<' in html
-    # PC then Mac on the device row, Claude then Codex on the provider row.
-    devices, providers = html.split('class="gl-row"')[1:3]
+    # PC then Mac in the device group, Claude then Codex after the divider.
+    devices = html.split('class="gl-devices"')[1].split("gl-divider")[0]
+    providers = html.split('class="gl-providers"')[1]
     assert devices.index("#4CC2FF") < devices.index("#E3E5E8")
     assert devices.split('gl-count">')[1].startswith("2")
     assert providers.index("#D97757") < providers.index("cg-")
 
 
-def test_glance_orders_states_and_drops_labels_with_several_tiles():
+def test_glance_orders_done_running_waiting_error():
     jobs = [
         job("failed", session_id="e"),
         job("waiting", session_id="w"),
         job(session_id="r"),
+        job("idle", session_id="d"),
     ]
-    html = glance(jobs)
-    assert html.count("data-state=") == 3 and "gl-wide" not in html and "gl-label" not in html
-    order = [html.index(f'data-state="{s}"') for s in ("working", "waiting", "error")]
+    html = glance(jobs, reads=[read("d")])
+    assert html.count("data-state=") == 4 and "gl-n4" in html
+    order = [html.index(f'data-state="{s}"') for s in ("done", "working", "waiting", "error")]
     assert order == sorted(order)
+    assert 'style="color:#409CFF">1<' in html
     two = glance([job("waiting", session_id="w"), job(session_id="r")])
-    assert "gl-n2" in two and 'data-state="error"' not in two and "gl-label" not in two
+    assert "gl-n2" in two and 'data-state="done"' not in two
+
+
+def test_done_is_only_unread_finished_top_level_work():
+    jobs = [
+        job("idle", session_id="read"),
+        job(session_id="busy"),
+        job("idle", session_id="child", parent_id="read"),
+    ]
+    notification = {**job("idle"), "notification_type": "reply_complete", "session_id": "read"}
+    # A finished reply alone is not done; it must still be unread in its app.
+    assert 'data-state="done"' not in glance(jobs, notifications=[notification])
+    html = glance(
+        jobs,
+        reads=[read("busy", "child", "old"), read("x", provider="claude", host="e1")],
+    )
+    done = html.split('data-state="done"')[1].split('data-state="working"')[0]
+    # "old" finished days ago and has no current session; it still counts.
+    assert 'color:#409CFF">2<' in done
+    assert "#4CC2FF" in done and "#E3E5E8" in done and "#D97757" in done
 
 
 def test_glance_quiet_unmapped_hosts_and_homebot():

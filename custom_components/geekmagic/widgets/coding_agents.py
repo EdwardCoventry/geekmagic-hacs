@@ -417,69 +417,74 @@ display:flex;
 flex-direction:column;
 gap:7px}
 
-.gl-tiles{flex:1;
+.gl-rows{flex:1;
 min-height:0;
 display:flex;
+flex-direction:column;
 gap:4px}
 
-.gl-tile{flex:1;
-min-width:0;
+.gl-card{flex:1;
+min-height:0;
 box-sizing:border-box;
-border-radius:16px;
+border-radius:12px;
 border:1.5px solid;
 overflow:hidden;
 display:flex;
-flex-direction:column;
 align-items:center;
-justify-content:space-evenly;
-padding:6px 4px}
+gap:10px;
+padding:0 10px 0 8px}
 
-.gl-num{font-weight:1000;
-line-height:.85;
-letter-spacing:-2px;
+.gl-num{flex:none;
+text-align:center;
+font-weight:1000;
+line-height:1;
+letter-spacing:-1px;
 font-variant-numeric:tabular-nums}
-.gl-row{display:flex;
+.gl-devices{flex:1;
+min-width:0;
+display:flex;
 align-items:center;
-justify-content:center;
-gap:6px}
+gap:8px}
+.gl-divider{flex:none;
+width:1.5px;
+align-self:stretch;
+margin:8px 0}
+.gl-providers{flex:none;
+display:flex;
+align-items:center;
+gap:8px}
 .gl-pair{display:flex;
 align-items:center;
 gap:3px}
-.gl-count{font-size:19px;
-font-weight:1000;
+.gl-count{font-weight:1000;
 line-height:1;
 font-variant-numeric:tabular-nums}
 .gl-host{font-size:13px;
 font-weight:1000;
 color:#A9ACB2}
-.gl-n2 .gl-num{font-size:72px}
-.gl-n2 .gl-row{gap:10px}
+.gl-n4 .gl-num{width:34px;
+font-size:32px}
+.gl-n4 .gl-count{font-size:19px}
+.gl-n3 .gl-num{width:38px;
+font-size:38px}
+.gl-n3 .gl-count{font-size:21px}
+.gl-n2 .gl-num{width:44px;
+font-size:48px}
 .gl-n2 .gl-count{font-size:24px}
-.gl-n3 .gl-num{font-size:56px}
-
-.gl-wide{flex-direction:row;
-align-items:center;
-justify-content:flex-start;
-gap:8px;
-padding:0 14px}
-.gl-main{flex:1;
-display:flex;
-flex-direction:column}
-.gl-wide .gl-num{font-size:104px;
+.gl-n1 .gl-num{width:auto;
+min-width:64px;
+font-size:100px;
 letter-spacing:-4px}
-.gl-label{margin-top:10px;
-font-size:18px;
-font-weight:1000;
-letter-spacing:.6px}
-.gl-side{flex:none;
-align-self:stretch;
+.gl-n1 .gl-count{font-size:28px}
+.gl-groups{flex:1;
+min-width:0;
 display:flex;
 flex-direction:column;
-justify-content:space-evenly}
-.gl-side .gl-row{justify-content:flex-start;
+justify-content:center;
+gap:7px}
+.gl-groups .gl-devices,.gl-groups .gl-providers{flex:none;
 gap:12px}
-.gl-side .gl-pair{gap:5px}
-.gl-side .gl-count{font-size:26px}
+.gl-rule{height:1.5px}
 
 .gl-quiet{flex:1;
 display:flex;
@@ -736,41 +741,64 @@ class CodingAgentsWidget(Widget):
             for k in ranked
         )
 
+    @staticmethod
+    def unread_jobs(jobs: list[dict], data: dict) -> list[dict]:
+        """Finished conversations the desktop app still marks unread.
+
+        Done comes only from the apps' own unread lists, never from a reply finishing,
+        so it clears exactly when the conversation is opened. Active, errored and
+        sub-agent sessions are excluded.
+        """
+        known = {(j.get("provider"), j.get("host"), j.get("session_id")): j for j in jobs}
+        busy = {"working", "waiting", "error"}
+        done = []
+        for read in data.get("read_states", []):
+            provider, host = read.get("provider"), read.get("host")
+            for session_id in read.get("unread_session_ids", []):
+                job = known.get((provider, host, session_id), {})
+                if job.get("parent_id") or job.get("display_state") in busy:
+                    continue
+                done.append({**job, "provider": provider, "host": host})
+                done[-1]["display_provider"] = provider
+        return done
+
     def glance(self, jobs: list[dict], aliases: dict, data: dict, now: datetime) -> str:
         states = [
-            ("working", "RUNNING", "#32D74B", "50,215,75", ".10"),
-            ("waiting", "NEED YOU", "#FF9F0A", "255,159,10", ".14"),
-            ("error", "ERROR", "#FF5A5F", "255,90,95", ".14"),
+            ("done", "#409CFF", "64,156,255", ".14", ".4"),
+            ("working", "#32D74B", "50,215,75", ".10", ".35"),
+            ("waiting", "#FF9F0A", "255,159,10", ".14", ".4"),
+            ("error", "#FF5A5F", "255,90,95", ".14", ".4"),
         ]
-        active = [
-            (s, [j for j in jobs if j["display_state"] == s[0]])
-            for s in states
-            if any(j["display_state"] == s[0] for j in jobs)
-        ]
+        members = {"done": self.unread_jobs(jobs, data)}
+        for key in ("working", "waiting", "error"):
+            members[key] = [j for j in jobs if j["display_state"] == key]
+        active = [s for s in states if members[s[0]]]
         n = len(active)
-        tiles = []
-        for (key, label, color, rgb, alpha), members in active:
-            size = {1: 22, 2: 20}.get(n, 16)
-            devices = self.pairs([self.device(j, aliases) for j in members], size, key + "-d")
-            providers = self.pairs([j["display_provider"] for j in members], size, key + "-p")
-            rows = f'<div class="gl-row">{devices}</div><div class="gl-row">{providers}</div>'
-            style = f"border-color:{color};background:rgba({rgb},{alpha})"
-            number = f'<span class="gl-num" style="color:{color}">{len(members)}</span>'
-            if n == 1:
-                caption = "ERRORS" if key == "error" and len(members) > 1 else label
-                tiles.append(
-                    f'<div class="gl-tile gl-wide" data-state="{key}" style="{style}">'
-                    f'<div class="gl-main">{number}'
-                    f'<span class="gl-label" style="color:{color}">{caption}</span></div>'
-                    f'<div class="gl-side">{rows}</div></div>'
-                )
-            else:
-                tiles.append(
-                    f'<div class="gl-tile" data-state="{key}" style="{style}">{number}{rows}</div>'
-                )
+        size = {1: 24, 2: 21, 3: 19}.get(n, 17)
+        cards = []
+        for key, color, rgb, alpha, divider in active:
+            group = members[key]
+            devices = self.pairs([self.device(j, aliases) for j in group], size, key + "-d")
+            providers = self.pairs([j["display_provider"] for j in group], size, key + "-p")
+            line = f"background:rgba({rgb},{divider})"
+            # Tall rows stack devices over providers; short rows keep them on one line.
+            groups = (
+                f'<div class="gl-groups"><div class="gl-devices">{devices}</div>'
+                f'<div class="gl-rule" style="{line}"></div>'
+                f'<div class="gl-providers">{providers}</div></div>'
+                if n <= 2
+                else f'<div class="gl-devices">{devices}</div>'
+                f'<div class="gl-divider" style="{line}"></div>'
+                f'<div class="gl-providers">{providers}</div>'
+            )
+            cards.append(
+                f'<div class="gl-card" data-state="{key}" '
+                f'style="border-color:{color};background:rgba({rgb},{alpha})">'
+                f'<span class="gl-num" style="color:{color}">{len(group)}</span>{groups}</div>'
+            )
         top = (
-            f'<div class="gl-tiles gl-n{n}">{"".join(tiles)}</div>'
-            if tiles
+            f'<div class="gl-rows gl-n{n}">{"".join(cards)}</div>'
+            if cards
             else '<div class="gl-quiet"><strong>All quiet</strong>'
             "<span>No agents running</span></div>"
         )
