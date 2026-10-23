@@ -321,6 +321,7 @@ class TestCoordinatorWidgetRegistration:
             "climate",
             "clock",
             "codex_quota",
+            "coding_agents",
             "entity",
             "media",
             "chart",
@@ -338,7 +339,7 @@ class TestCoordinatorWidgetRegistration:
         for widget_type in expected_widgets:
             assert widget_type in WIDGET_CLASSES, f"Widget {widget_type} not registered"
 
-        assert len(WIDGET_CLASSES) == 19
+        assert len(WIDGET_CLASSES) == 20
 
 
 class MockState:

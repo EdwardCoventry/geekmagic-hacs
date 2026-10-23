@@ -1,4 +1,4 @@
-"""Fullscreen Homeberry glance dashboard with optional Codex reset animation."""
+"""Fullscreen Homeberry clock, climate, scene and health dashboard."""
 
 from __future__ import annotations
 
@@ -11,18 +11,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from ..htmldoc import mdi_span
 from .base import Widget
-from .codex_quota import (
-    CRITICAL_RED,
-    EMPTY_RING,
-    TRACK,
-    QuotaMode,
-    color_for_mode,
-    format_reset_countdown,
-    parse_remaining_percent,
-    quota_mode,
-    resolve_reset_at,
-    seconds_until,
-)
+from .codex_quota import CRITICAL_RED, EMPTY_RING, TRACK
 
 if TYPE_CHECKING:
     from ..htmldoc import CellContext
@@ -79,17 +68,11 @@ class HomeberryDashboardSnapshot:
     scene_chips: tuple[SceneChipSnapshot, ...]
     health_chips: tuple[HealthChipSnapshot, ...]
     thermal_guidance: ThermalGuidanceSnapshot
-    quota_remaining: int | None
-    quota_mode: QuotaMode
-    quota_color: str
-    week_remaining: int | None
-    reset_text: str
-    reset_celebration_active: bool
     runtime_connection: str
 
 
 class HomeberryDashboardWidget(Widget):
-    """Render time, indoor climate, scene, and weekly Codex quota."""
+    """Render time, indoor climate, scene and device health."""
 
     WIDGET_TYPE: ClassVar[str] = "homeberry_dashboard"
     _CHIP_ROW_WIDTH: ClassVar[int] = 232
@@ -106,12 +89,6 @@ class HomeberryDashboardWidget(Widget):
         "needs_entity": True,
         "entity_domains": ["sensor"],
         "options": [
-            {
-                "key": "reset_flash_enabled",
-                "type": "boolean",
-                "label": "Flash on Codex reset",
-                "default": False,
-            },
             {
                 "key": "weather_entity_id",
                 "type": "entity",
@@ -154,12 +131,6 @@ class HomeberryDashboardWidget(Widget):
                 "domains": ["sensor"],
                 "required": True,
             },
-            {
-                "key": "reset_at_attribute",
-                "type": "text",
-                "label": "Codex reset timestamp attribute",
-                "default": "secondary_reset_at",
-            },
         ],
     }
 
@@ -178,16 +149,13 @@ class HomeberryDashboardWidget(Widget):
                 entities.append(entity_id)
         return entities
 
-    def is_animated(self) -> bool:
-        """Animate reset celebrations only when explicitly enabled."""
-        return self.config.options.get("reset_flash_enabled") is True
-
-    def animation_seconds(self) -> float:
-        return 2.0
-
     def _additional(self, state: WidgetState, key: str) -> EntityState | None:
         entity_id = str(self.config.options.get(key) or "").strip()
-        return state.entities.get(entity_id)
+        if entity_id in state.entities:
+            return state.entities[entity_id]
+        if state.entity is not None and state.entity.entity_id == entity_id:
+            return state.entity
+        return None
 
     def snapshot(self, state: WidgetState) -> HomeberryDashboardSnapshot:
         now = state.now or datetime.now(tz=UTC)
@@ -303,26 +271,6 @@ class HomeberryDashboardWidget(Widget):
 
         raw_guidance = scene.attributes.get("thermal_guidance") if scene is not None else None
         guidance = self._thermal_guidance_snapshot(raw_guidance)
-        raw_activity = scene.attributes.get("codex_weekly_activity") if scene is not None else None
-        reset_celebration_active = bool(
-            self.is_animated()
-            and isinstance(raw_activity, dict)
-            and raw_activity.get("state") == "fresh"
-            and raw_activity.get("celebration_active") is True
-        )
-
-        remaining = parse_remaining_percent(state.entity)
-        mode = quota_mode(remaining)
-        reset_at = resolve_reset_at(
-            state.entity,
-            reset_at_attribute=self.config.options.get("reset_at_attribute", "secondary_reset_at"),
-        )
-        reset_seconds = seconds_until(reset_at, now)
-        week_remaining = None
-        if reset_seconds is not None:
-            week_seconds = 7 * 24 * 60 * 60
-            remaining_seconds = max(0.0, min(float(week_seconds), reset_seconds))
-            week_remaining = round(100 * remaining_seconds / week_seconds)
         return HomeberryDashboardSnapshot(
             time_text=now.strftime("%H:%M"),
             weekday_text=now.strftime("%a").upper(),
@@ -332,32 +280,7 @@ class HomeberryDashboardWidget(Widget):
             scene_chips=tuple(scene_chips),
             health_chips=tuple(health_chips),
             thermal_guidance=guidance,
-            quota_remaining=remaining,
-            quota_mode=mode,
-            quota_color=color_for_mode(mode),
-            week_remaining=week_remaining,
-            reset_text=format_reset_countdown(reset_seconds),
-            reset_celebration_active=reset_celebration_active,
             runtime_connection=runtime_connection,
-        )
-
-    @staticmethod
-    def _quota_parts(snapshot: HomeberryDashboardSnapshot) -> tuple[str, str, str]:
-        if snapshot.quota_mode is QuotaMode.UNAVAILABLE:
-            percent = 0
-            percent_text = "--%"
-            color = EMPTY_RING
-        else:
-            percent = snapshot.quota_remaining or 0
-            percent_text = f"{percent}%"
-            color = snapshot.quota_color
-        week_text = "--%" if snapshot.week_remaining is None else f"{snapshot.week_remaining}%"
-        week_icon = mdi_span("calendar-clock", "hbd-week-icon")
-        return (
-            f'<div class="hbd-percent" style="color:{color}">{percent_text}</div>',
-            f'<div class="hbd-week-progress">{week_icon}<span>{week_text}</span></div>',
-            '<div class="hbd-bar"><div class="hbd-bar-fill" '
-            f'style="width:{percent}%;background:{color}"></div></div>',
         )
 
     @staticmethod
@@ -669,26 +592,16 @@ class HomeberryDashboardWidget(Widget):
                 "</div>"
             )
         outdoor_temperature, indoor_temperature = temperature_rows
-        reset_icon = (
-            '<svg class="hbd-refresh" viewBox="0 0 20 20" aria-hidden="true">'
-            '<path d="M16.5 6.5A7 7 0 1 0 17 14" fill="none" '
-            'stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'
-            '<path d="M16.5 2.5v4.5H12" fill="none" stroke="currentColor" '
-            'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
-            "</svg>"
-        )
-        reset_text = snapshot.reset_text
-        quota_percent, week_remaining, quota_bar = self._quota_parts(snapshot)
         css = """
 <style>
 .hbd{position:absolute;inset:0;overflow:hidden;background:#000;color:#f5f7fa;
 font-family:'Nunito','DejaVu Sans',sans-serif;font-weight:900}
 .hbd-dashboard,.hbd-reset{position:absolute;inset:0}
 .hbd-dashboard{padding:4px;box-sizing:border-box;display:grid;
-grid-template-rows:172px 56px;
+grid-template-rows:1fr;
 row-gap:4px}
 .hbd-hero{display:grid;grid-template-columns:minmax(0,1fr) 64px;
-grid-template-rows:65px 68px 39px;min-width:0}
+grid-template-rows:90px 66px 44px;min-width:0}
 .hbd-time{grid-column:1;grid-row:1;font-family:'Nunito','DejaVu Sans',sans-serif;
 font-size:74px;font-weight:700;font-variant-numeric:tabular-nums;line-height:.88;
 letter-spacing:-5.5px;align-self:end;transform:translateY(-6px)}
@@ -748,7 +661,7 @@ font-size:12px;line-height:1;flex:0 0 auto}
 .hbd-connection-banner{width:100%;height:32px;box-sizing:border-box;border:1px solid;
 border-radius:12px;display:flex;align-items:center;gap:7px;padding:2px 9px;overflow:hidden}
 .hbd-connection-offline{color:#FF9F0A;border-color:#FF9F0A;background:rgba(255,159,10,.15)}
-.hbd-connection-unknown{color:#C7CBD1;border-color:#3A3D43;background:rgba(199,203,209,.08)}
+.hbd-connection-unknown{color:#C7CBD1;border-color:var(--text-tertiary);background:rgba(199,203,209,.08)}
 .hbd-connection-icon{font-family:'Material Design Icons';font-size:21px;line-height:1;flex:0 0 auto}
 .hbd-connection-copy{min-width:0;display:flex;flex-direction:column;line-height:1}
 .hbd-connection-copy strong{font-size:12px;letter-spacing:.35px;white-space:nowrap}
@@ -759,28 +672,6 @@ overflow:hidden;text-overflow:ellipsis}
 .hbd-chip-more{height:28px;min-width:28px;padding:0 5px;border-radius:14px;
 color:#C7CBD1;display:flex;align-items:center;justify-content:center;font-size:13px;
 line-height:1;box-sizing:border-box;flex:0 0 auto}
-.hbd-codex{height:56px;display:grid;grid-template-rows:34px 23px;row-gap:3px;
-align-content:center}
-.hbd-codex-top{width:100%;display:flex;align-items:center;justify-content:space-between;
-transform:translateY(-7px)}
-.hbd-bar{height:23px;width:100%;border-radius:12px;background:#2F3136;overflow:hidden;
-transform:translateY(-13px)}
-.hbd-bar-fill{height:100%;border-radius:12px}
-.hbd-percent{font-size:30px;line-height:1;text-align:left;letter-spacing:-1.5px;
-flex:0 0 auto}
-.hbd-week-progress{color:#C7CBD1;font-size:19px;line-height:1;display:flex;
-align-items:center;gap:1px;white-space:nowrap;flex:0 0 auto}
-.hbd-week-icon{font-family:'Material Design Icons';font-size:20px;line-height:1}
-.hbd-reset-count{display:flex;align-items:center;gap:2px;color:#C7CBD1;font-size:19px;
-line-height:1;white-space:nowrap;flex:0 0 auto}
-.hbd-refresh{width:20px;height:20px;display:block;flex:0 0 auto}
-.hbd-full-a,.hbd-full-b{position:absolute;inset:0}
-.hbd-full-a{animation:hbd-a 2s steps(1,end) infinite}
-.hbd-full-b{animation:hbd-b 2s steps(1,end) infinite}
-.hbd-reset{display:flex;flex-direction:column;align-items:center;justify-content:center;
-color:#39D353;font-size:58px;line-height:.92;letter-spacing:-3px;text-align:center}
-@keyframes hbd-a{0%,49.99%{opacity:1}50%,100%{opacity:0}}
-@keyframes hbd-b{0%,49.99%{opacity:0}50%,100%{opacity:1}}
 </style>
 """.replace("__HOT_RED__", CRITICAL_RED)
         dashboard = (
@@ -793,16 +684,6 @@ color:#39D353;font-size:58px;line-height:.92;letter-spacing:-3px;text-align:cent
             f'<div class="hbd-climate-row">{thermal_guidance}{indoor_temperature}</div>'
             "</div>"
             f'<div class="hbd-scene">{scene_chips}</div></div>'
-            '<div class="hbd-codex"><div class="hbd-codex-top">'
-            f"{quota_percent}{week_remaining}"
-            f'<div class="hbd-reset-count">{reset_icon}{escape(reset_text)}</div></div>'
-            f"{quota_bar}</div></div>"
+            "</div>"
         )
-        if snapshot.quota_mode is not QuotaMode.FULL or not snapshot.reset_celebration_active:
-            return css + f'<div class="hbd">{dashboard}</div>'
-        reset = '<div class="hbd-reset"><div>CODEX</div><div>RESET!!</div></div>'
-        return (
-            css
-            + f'<div class="hbd"><div class="hbd-full-a">{dashboard}</div>'
-            + f'<div class="hbd-full-b">{reset}</div></div>'
-        )
+        return css + f'<div class="hbd">{dashboard}</div>'

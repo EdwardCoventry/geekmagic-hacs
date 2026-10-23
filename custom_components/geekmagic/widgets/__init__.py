@@ -12,6 +12,7 @@ from .chart import ChartWidget
 from .climate import ClimateWidget
 from .clock import ClockWidget
 from .codex_quota import CodexQuotaWidget
+from .coding_agents import CodingAgentsWidget
 from .entity import EntityWidget
 from .gauge import GaugeWidget
 from .homeberry_dashboard import HomeberryDashboardWidget
@@ -33,6 +34,7 @@ __all__ = [
     "ClimateWidget",
     "ClockWidget",
     "CodexQuotaWidget",
+    "CodingAgentsWidget",
     "EntityWidget",
     "GaugeWidget",
     "HomeberryDashboardWidget",
@@ -58,6 +60,7 @@ _ALL_WIDGETS: list[type[Widget]] = [
     ClimateWidget,
     ClockWidget,
     CodexQuotaWidget,
+    CodingAgentsWidget,
     EntityWidget,
     GaugeWidget,
     HtmlWidget,

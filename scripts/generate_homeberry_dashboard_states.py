@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
 
@@ -17,11 +17,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from custom_components.geekmagic.htmldoc import HAS_BLITZ, HAS_FRAMES
 from custom_components.geekmagic.layouts.fullscreen import FullscreenLayout
 from custom_components.geekmagic.renderer import Renderer
-from custom_components.geekmagic.widgets import HomeberryDashboardWidget, WidgetConfig
+from custom_components.geekmagic.widgets import (
+    CodingAgentsWidget,
+    HomeberryDashboardWidget,
+    WidgetConfig,
+)
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
 
 NOW = datetime(2026, 8, 11, 9, 42, tzinfo=UTC)
-CODEX = "sensor.codex_usage_codex_weekly_remaining"
 WEATHER = "weather.forecast_home"
 SCENE = "sensor.homeberry_runtime_active_scene"
 INDOOR = "sensor.homeberry_runtime_indoor_temperature"
@@ -97,7 +100,6 @@ THERMAL_STATES = {
         "target_temperature_c": None,
     },
 }
-QUOTA_ALIGNMENT_STATES = ("1", "9", "10", "68", "99", "100")
 TEMPERATURE_COMPARISON_STATES = {
     "out-hotter": (27.6, 22.4),
     "in-hotter": (18.2, 23.1),
@@ -120,16 +122,12 @@ SPACING_BAND_NAMES = (
     "date_outdoor",
     "guidance_indoor",
     "scenes",
-    "codex_stats",
-    "codex_bar",
 )
 SPACING_COLORS = (
     "#FF4D6D",
     "#00D4FF",
     "#FFD166",
     "#B86BFF",
-    "#39D353",
-    "#FF8C42",
 )
 SPACING_TARGET_PX = 6
 
@@ -252,9 +250,8 @@ def _layout() -> FullscreenLayout:
             WidgetConfig(
                 widget_type="homeberry_dashboard",
                 slot=0,
-                entity_id=CODEX,
+                entity_id=SCENE,
                 options={
-                    "reset_flash_enabled": True,
                     "weather_entity_id": WEATHER,
                     "scene_entity_id": SCENE,
                     "indoor_temperature_entity_id": INDOOR,
@@ -269,7 +266,6 @@ def _layout() -> FullscreenLayout:
 
 
 def _state(
-    quota: str,
     *,
     scene: str = "Movie",
     thermal_guidance: dict[str, object] | None = None,
@@ -300,11 +296,7 @@ def _state(
         for display_name, short_label, summary in (HEALTH_ISSUES[category],)
     ]
     return WidgetState(
-        entity=EntityState(
-            CODEX,
-            quota,
-            {"secondary_reset_at": (NOW + timedelta(days=3, hours=5)).timestamp()},
-        ),
+        entity=None,
         entities={
             WEATHER: EntityState(WEATHER, "partlycloudy", {"temperature": 20}),
             SCENE: EntityState(
@@ -359,7 +351,6 @@ def _state(
 
 
 def _still(
-    quota: str,
     *,
     thermal_guidance: dict[str, object] | None = None,
     outdoor_temperature: float = 27.6,
@@ -377,7 +368,6 @@ def _still(
         draw,
         {
             0: _state(
-                quota,
                 thermal_guidance=thermal_guidance,
                 outdoor_temperature=outdoor_temperature,
                 indoor_temperature=indoor_temperature,
@@ -396,7 +386,23 @@ def _full_frames() -> tuple[list[Image.Image], bytes]:
     if not (HAS_BLITZ and HAS_FRAMES):
         raise RuntimeError("blitz-py frame rendering is required")
     renderer = Renderer()
-    frames = _layout().render_animation(renderer, {0: _state("100")}, [0.0, 1.0])
+    layout = FullscreenLayout()
+    layout.set_widget(
+        0,
+        CodingAgentsWidget(
+            WidgetConfig(
+                widget_type="coding_agents",
+                entity_id="sensor.agents",
+                options={"reset_flash_enabled": True, "scene_entity_id": SCENE},
+            )
+        ),
+    )
+    current = _state()
+    current.entities[SCENE].attributes["codex_weekly_activity"] = {
+        "state": "fresh",
+        "celebration_active": True,
+    }
+    frames = layout.render_animation(renderer, {0: current}, [0.0, 1.0])
     if frames is None or len(frames) != 2:
         raise RuntimeError("the renderer did not return both reset frames")
     return [renderer.finalize(frame) for frame in frames], renderer.to_gif(frames, fps=1)
@@ -404,7 +410,7 @@ def _full_frames() -> tuple[list[Image.Image], bytes]:
 
 def generate(output: Path) -> dict[str, object]:
     output.mkdir(parents=True, exist_ok=True)
-    normal = _still("68")
+    normal = _still()
     normal.save(output / "homeberry-dashboard-normal.png")
     spacing_report = analyze_visual_spacing(normal)
     spacing_diagnostic_image(normal, spacing_report).save(
@@ -414,9 +420,9 @@ def generate(output: Path) -> dict[str, object]:
         json.dumps(spacing_report, indent=2), encoding="utf-8"
     )
     frames, gif = _full_frames()
-    frames[0].save(output / "homeberry-dashboard-full-frame-1.png")
-    frames[1].save(output / "homeberry-dashboard-full-frame-2.png")
-    (output / "homeberry-dashboard-full-reset.gif").write_bytes(gif)
+    frames[0].save(output / "coding-agents-reset-frame-1.png")
+    frames[1].save(output / "coding-agents-reset-frame-2.png")
+    (output / "coding-agents-reset.gif").write_bytes(gif)
 
     sheet = Image.new("RGB", (720, 240), "black")
     sheet.paste(normal, (0, 0))
@@ -427,7 +433,7 @@ def generate(output: Path) -> dict[str, object]:
     thermal_images = []
     thermal_spacing_reports = {}
     for name, guidance in THERMAL_STATES.items():
-        rendered = _still("68", thermal_guidance=guidance)
+        rendered = _still(thermal_guidance=guidance)
         rendered.save(output / f"homeberry-dashboard-thermal-{name}.png")
         thermal_images.append(rendered)
         thermal_spacing_reports[name] = analyze_visual_spacing(rendered)
@@ -436,16 +442,10 @@ def generate(output: Path) -> dict[str, object]:
         thermal_sheet.paste(rendered, ((index % 4) * 240, (index // 4) * 240))
     thermal_sheet.save(output / "homeberry-dashboard-thermal-storyboard.png")
 
-    quota_images = [_still(quota) for quota in QUOTA_ALIGNMENT_STATES]
-    quota_sheet = Image.new("RGB", (720, 480), "black")
-    for index, rendered in enumerate(quota_images):
-        quota_sheet.paste(rendered, ((index % 3) * 240, (index // 3) * 240))
-    quota_sheet.save(output / "homeberry-dashboard-quota-alignment-storyboard.png")
-
     temperature_images = []
     temperature_spacing_reports = {}
     for name, (outdoor, indoor) in TEMPERATURE_COMPARISON_STATES.items():
-        rendered = _still("68", outdoor_temperature=outdoor, indoor_temperature=indoor)
+        rendered = _still(outdoor_temperature=outdoor, indoor_temperature=indoor)
         rendered.save(output / f"homeberry-dashboard-temperature-{name}.png")
         temperature_images.append(rendered)
         temperature_spacing_reports[name] = analyze_visual_spacing(rendered)
@@ -455,8 +455,8 @@ def generate(output: Path) -> dict[str, object]:
     temperature_sheet.save(output / "homeberry-dashboard-temperature-storyboard.png")
 
     provenance_images = [
-        _still("68", outdoor_fallback=True),
-        _still("68", unavailable_temperatures=True),
+        _still(outdoor_fallback=True),
+        _still(unavailable_temperatures=True),
     ]
     provenance_sheet = Image.new("RGB", (480, 240), "black")
     for index, rendered in enumerate(provenance_images):
@@ -466,21 +466,19 @@ def generate(output: Path) -> dict[str, object]:
 
     health_images = []
     for name, (counts, severity) in HEALTH_STATES.items():
-        rendered = _still("68", health_counts=counts, health_severity=severity)
+        rendered = _still(health_counts=counts, health_severity=severity)
         rendered.save(output / f"homeberry-dashboard-health-{name}.png")
         health_images.append(rendered)
     health_sheet = Image.new("RGB", (1200, 240), "black")
     for index, rendered in enumerate(health_images):
         health_sheet.paste(rendered, (index * 240, 0))
     health_sheet.save(output / "homeberry-dashboard-health-storyboard.png")
-    offline = _still("68", unavailable_temperatures=True, runtime_connection="offline")
+    offline = _still(unavailable_temperatures=True, runtime_connection="offline")
     offline.save(output / "homeberry-dashboard-connection-offline.png")
     manifest = {
         "display_size": [240, 240],
-        "normal_quota": 68,
         "full_animation_frame_times": [0.0, 1.0],
         "thermal_storyboard_order": list(THERMAL_STATES),
-        "quota_alignment_storyboard_order": list(QUOTA_ALIGNMENT_STATES),
         "temperature_storyboard_order": list(TEMPERATURE_COMPARISON_STATES),
         "health_storyboard_order": list(HEALTH_STATES),
         "visual_spacing": spacing_report,

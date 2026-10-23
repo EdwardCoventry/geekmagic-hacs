@@ -36,7 +36,7 @@ def widget() -> HomeberryDashboardWidget:
     return HomeberryDashboardWidget(
         WidgetConfig(
             widget_type="homeberry_dashboard",
-            entity_id=CODEX,
+            entity_id=SCENE,
             options={
                 "weather_entity_id": WEATHER,
                 "scene_entity_id": SCENE,
@@ -52,7 +52,7 @@ def widget() -> HomeberryDashboardWidget:
 def state(quota: str = "68", *, activity_state: str = "used", celebration=False) -> WidgetState:
     return WidgetState(
         entity=EntityState(
-            CODEX,
+            SCENE,
             quota,
             {"secondary_reset_at": (NOW + timedelta(days=3, hours=5)).timestamp()},
         ),
@@ -110,14 +110,11 @@ def test_dashboard_resolves_all_homeberry_glance_values():
         "lunch",
         "pause",
     ]
-    assert snapshot.quota_remaining == 68
-    assert snapshot.week_remaining == 46
-    assert snapshot.reset_text == "3d 5h"
 
 
 def test_dashboard_declares_all_entity_dependencies():
     assert widget().get_entities() == [
-        CODEX,
+        SCENE,
         WEATHER,
         SCENE,
         INDOOR,
@@ -158,64 +155,20 @@ def test_unknown_runtime_connection_explains_that_homeberry_is_pending():
     assert "WAITING FOR HOMEBERRY" in html
 
 
-def test_dashboard_renders_scene_weather_and_quota():
-    html = widget().render_html(CTX, state())
+def test_dashboard_renders_home_state_without_coding_dependency():
+    current = state()
+    from dataclasses import replace
 
-    assert "09:42" in html
-    assert "TUE 11 AUG" in html
-    assert "OUT" in html and "28°" in html
-    assert "IN" in html and "22°" in html
-    assert html.index("OUT") < html.index("IN")
-    assert "PARTLY CLOUDY" not in html
+    current = replace(current, entity=None)
+    html = widget().render_html(CTX, current)
+    assert "09:42" in html and "TUE 11 AUG" in html
+    assert "OUT" in html and "28°" in html and "IN" in html and "22°" in html
     assert "hbd-weather-art" in html
     assert "Pause" in html and "Lunch" in html and "Close" in html
-    assert "Movie" not in html
-    assert "+1" in html
-    assert html.index("Pause") < html.index("Lunch") < html.index("Close")
-    assert "68%" in html
-    assert "46%" in html
-    assert '<span class="hbd-guidance-primary"><span>WINDOW</span><span>OPEN</span>' in html
-    assert '<span class="hbd-guidance-detail"><span>UNTIL</span><span>2PM</span>' in html
-    assert mdi_span("window-open-variant", "hbd-guidance-icon") in html
-    assert mdi_span("calendar-clock", "hbd-week-icon") in html
-    assert 'class="hbd-refresh"' in html
-    assert "3d 5h" in html
-    assert html.index("68%") < html.index("46%") < html.index("3d 5h")
-    assert html.index("3d 5h") < html.index('class="hbd-bar"')
-    assert 'class="hbd-codex-top"' in html
-    assert mdi_span("movie-open", "hbd-chip-icon") not in html
-    assert mdi_span("pause", "hbd-chip-icon") in html
-    assert mdi_span("food", "hbd-chip-icon") in html
-    assert mdi_span("curtains-closed", "hbd-chip-icon") in html
-    assert ".hbd-dashboard{padding:4px" in html
-    assert "grid-template-rows:172px 56px" in html
-    assert "width:100%;display:flex;align-items:center;justify-content:space-between" in html
-    assert "gap:1px;white-space:nowrap" in html
-    assert "gap:2px;color:#C7CBD1" in html
-    assert ".hbd-guidance-window_open,.hbd-guidance-window_keep_open{color:#F5F7FA;" in html
-    assert "background:rgba(245,247,250,.12)" in html
-    assert "height:41px;display:grid;grid-template-columns:20px max-content max-content" in html
-    assert "grid-template-rows:22px 38px;row-gap:8px" in html
-    assert "border:1px solid;border-radius:14px" in html
-    assert "justify-self:center;align-self:center" in html
-    assert ".hbd-guidance-primary,.hbd-guidance-detail{height:26px;display:grid" in html
-    assert ".hbd-guidance-primary{font-size:13px;font-weight:1000" in html
-    assert "justify-items:start;text-align:left" in html
-    assert "justify-items:end;text-align:right" in html
-    assert '<div class="hbd-climate-row"><div class="hbd-date-block">' in html
-    assert '<div class="hbd-climate-row"><div class="hbd-guidance' in html
-    assert "hbd-temperatures" not in html
-    assert "hbd-codex-stats" not in html
-    assert ".hbd-bar{height:23px" in html
-    assert ".hbd-codex-top{width:100%;display:flex" in html
-    assert "transform:translateY(-6px)" in html
-    assert "transform:translateY(-7px)" in html
-    assert "transform:translateY(-13px)" in html
-    assert "grid-template-rows:65px 68px 39px" in html
-    assert "grid-row:3;display:flex;align-items:center" in html
-    assert ".hbd-climate-row:nth-child(2){transform:translateY(-4px)}" in html
-    assert "border-bottom" not in html and "border-left" not in html
-    assert "hbd-full-b" not in html.split("</style>", 1)[1]
+    assert "WINDOW" in html and "OPEN" in html
+    assert "68%" not in html and "CODEX" not in html and "RESET!!" not in html
+    assert "codex" not in " ".join(widget().get_entities())
+    assert not widget().is_animated()
 
 
 @pytest.mark.parametrize(
@@ -264,49 +217,6 @@ def test_unavailable_temperatures_do_not_receive_hotter_underlines(
     snapshot = widget().snapshot(current)
 
     assert not any(item.is_hottest for item in snapshot.temperatures)
-
-
-def test_full_quota_alternates_dashboard_and_reset_faces():
-    dashboard = widget()
-    dashboard.config.options["reset_flash_enabled"] = True
-    html = dashboard.render_html(
-        CTX,
-        state("100", activity_state="fresh", celebration=True),
-    )
-
-    assert "hbd-dashboard" in html
-    assert "CODEX" in html and "RESET!!" in html
-    assert "2s steps(1,end)" in html
-    assert dashboard.is_animated() is True
-    assert dashboard.animation_seconds() == 2.0
-
-
-@pytest.mark.parametrize(
-    ("activity_state", "celebration"),
-    [("used", False), ("unknown", False), ("fresh", False), ("unknown", True)],
-)
-def test_full_quota_does_not_flash_without_explicit_active_fresh_window(
-    activity_state, celebration
-):
-    dashboard = widget()
-    dashboard.config.options["reset_flash_enabled"] = True
-    html = dashboard.render_html(
-        CTX,
-        state("100", activity_state=activity_state, celebration=celebration),
-    )
-
-    body = html.split("</style>", 1)[1]
-    assert "hbd-dashboard" in body
-    assert "RESET!!" not in body
-
-
-@pytest.mark.parametrize("quota", ["1", "9", "10", "68", "99", "100"])
-def test_codex_statistics_space_between_variable_width_values(quota):
-    html = widget().render_html(CTX, state(quota))
-
-    assert "justify-content:space-between" in html
-    assert "grid-template-columns:repeat(3,minmax(0,1fr))" not in html
-    assert f">{quota}%</div>" in html
 
 
 def test_widget_is_registered():
@@ -479,26 +389,6 @@ def test_health_chips_collapse_to_icon_and_count_when_row_is_full():
     assert "+3" in body
 
 
-def test_week_remaining_tracks_remaining_fraction_of_week():
-    just_reset = state()
-    just_reset.entity.attributes["secondary_reset_at"] = (NOW + timedelta(days=7)).timestamp()
-    reset_due = state()
-    reset_due.entity.attributes["secondary_reset_at"] = NOW.timestamp()
-
-    assert widget().snapshot(just_reset).week_remaining == 100
-    assert widget().snapshot(reset_due).week_remaining == 0
-
-
-def test_week_remaining_is_unavailable_without_reset_timestamp():
-    current = state()
-    current.entity.attributes.clear()
-
-    snapshot = widget().snapshot(current)
-
-    assert snapshot.week_remaining is None
-    assert "--%" in widget().render_html(CTX, current)
-
-
 def test_compact_thermal_guidance_variants_render_semantic_icons_and_text():
     cases = [
         (
@@ -561,17 +451,12 @@ def test_closed_window_guidance_shows_forecast_reopening_time():
     assert "hbd-guidance-stacked" in html
 
 
-@pytest.mark.parametrize("flag", [None, False])
-def test_reset_flash_is_disabled_even_during_fresh_reset(flag):
-    dashboard = widget()
-    if flag is not None:
-        dashboard.config.options["reset_flash_enabled"] = flag
-    current = state("100", activity_state="fresh", celebration=True)
+def test_primary_scene_is_read_from_the_renderer_primary_entity():
+    from dataclasses import replace
 
-    assert dashboard.is_animated() is False
-    assert dashboard.snapshot(current).reset_celebration_active is False
-    body = dashboard.render_html(CTX, current).split("</style>", 1)[1]
-    assert "hbd-dashboard" in body
-    assert ">100%</div>" in body
-    assert "RESET!!" not in body
-    assert "hbd-full-b" not in body
+    sample = state()
+    scene = sample.entities[SCENE]
+    additional = {key: value for key, value in sample.entities.items() if key != SCENE}
+    snapshot = widget().snapshot(replace(sample, entity=scene, entities=additional))
+    assert [chip.scene_id for chip in snapshot.scene_chips] == [chip["id"] for chip in SCENE_CHIPS]
+    assert snapshot.thermal_guidance.kind == "window_open"
